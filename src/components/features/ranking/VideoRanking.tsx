@@ -1,0 +1,402 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { ArrowLeft, ChevronRight, CheckCircle, Download, Plus } from 'lucide-react';
+import { ProgressOverlay } from '../../shared/ProgressOverlay';
+import { useTranslation } from '../../../hooks/useTranslation';
+import { usePaywall } from '../../../hooks/usePaywall';
+import { RankingConfig, VideoSource, RichTextFormat } from './types';
+import { RankingConfigPanel } from './RankingConfig';
+import { RankingPreview } from './RankingPreview';
+import { createVideoBlob, downloadBlob, generateFilename, ExportProgress } from '../../../utils/videoExport';
+
+const VIDEO_DURATION_PER_CLIP_SECONDS = 5;
+
+interface VideoRankingProps {
+  onBack: () => void;
+}
+
+const INITIAL_CONFIG: RankingConfig = {
+  title: '',
+  titleStroke: 2,
+  titleStrokeColor: '#000000',
+  videoHeight: 80,
+  background: '#2b2a2a',
+  videos: [
+    { id: 'video_1', type: 'link', clipDuration: 5 },
+    { id: 'video_2', type: 'link', clipDuration: 5 },
+  ],
+  enableTitleDrag: false,
+  captionsEnabled: false,
+  transitionSettings: {
+    type: 'fade',
+    duration: 0.5,
+    timingFunction: 'ease-in-out',
+  },
+  exportSettings: {
+    quality: '1080p',
+    format: 'webm',
+    fps: 30,
+  },
+  rankingGraphic: undefined,
+  overlays: [],
+};
+const INITIAL_TEXT_FORMAT: RichTextFormat = {
+  bold: false,
+  italic: false,
+  fontFamily: 'Oswald',
+  fontSize: 24,
+  color: '#ffffff',
+  alignment: 'center',
+};
+export const VideoRanking = ({ onBack }: VideoRankingProps) => {
+  const { t } = useTranslation();
+  const { requireSubscription } = usePaywall();
+  const [config, setConfig] = useState<RankingConfig>(INITIAL_CONFIG);
+  const [textFormat, setTextFormat] = useState<RichTextFormat>(INITIAL_TEXT_FORMAT);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationProgress, setGenerationProgress] = useState(0);
+  const [isGenerated, setIsGenerated] = useState(false);
+  const [exportedBlob, setExportedBlob] = useState<Blob | null>(null);
+  const [titlePosition, setTitlePosition] = useState({ x: 50, y: 8 });
+  const generationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const videosWithSrc = config.videos.filter(v => v.link || v.file);
+  const duration = videosWithSrc.reduce((total, video) => {
+    return total + (video.clipDuration || VIDEO_DURATION_PER_CLIP_SECONDS);
+  }, 0) || 1;
+  useEffect(() => {
+    return () => {
+      if (generationIntervalRef.current) {
+        clearInterval(generationIntervalRef.current);
+      }
+    };
+  }, []);
+  useEffect(() => {
+    let animationFrameId: number;
+    let lastTime = performance.now();
+    const loop = (now: number) => {
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+      if (isPlaying && duration > 0) {
+        setCurrentTime((t) => {
+          if (t >= duration) {
+            setIsPlaying(false);
+            return 0;
+          }
+          return t + dt;
+        });
+      }
+      animationFrameId = requestAnimationFrame(loop);
+    };
+    animationFrameId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(animationFrameId);
+  }, [isPlaying, duration]);
+  const handleConfigChange = useCallback((updates: Partial<RankingConfig>) => {
+    setConfig((prev) => ({ ...prev, ...updates }));
+  }, []);
+  const handleTextFormatChange = useCallback((updates: Partial<RichTextFormat>) => {
+    setTextFormat((prev) => ({ ...prev, ...updates }));
+  }, []);
+  const handleTitleChange = useCallback((title: string) => {
+    setConfig((prev) => ({ ...prev, title }));
+  }, []);
+  const handleVideoUpdate = useCallback((id: string, updates: Partial<VideoSource>) => {
+    setConfig((prev) => ({
+      ...prev,
+      videos: prev.videos.map((v) => (v.id === id ? { ...v, ...updates } : v)),
+    }));
+  }, []);
+  const handleVideoMoveUp = useCallback((id: string) => {
+    setConfig((prev) => {
+      const index = prev.videos.findIndex((v) => v.id === id);
+      if (index <= 0) return prev;
+      const newVideos = [...prev.videos];
+      [newVideos[index - 1], newVideos[index]] = [newVideos[index], newVideos[index - 1]];
+      return { ...prev, videos: newVideos };
+    });
+  }, []);
+  const handleVideoMoveDown = useCallback((id: string) => {
+    setConfig((prev) => {
+      const index = prev.videos.findIndex((v) => v.id === id);
+      if (index < 0 || index >= prev.videos.length - 1) return prev;
+      const newVideos = [...prev.videos];
+      [newVideos[index], newVideos[index + 1]] = [newVideos[index + 1], newVideos[index]];
+      return { ...prev, videos: newVideos };
+    });
+  }, []);
+  const handleVideoDelete = useCallback((id: string) => {
+    setConfig((prev) => ({
+      ...prev,
+      videos: prev.videos.filter((v) => v.id !== id),
+    }));
+  }, []);
+  const handleAddVideo = useCallback(() => {
+    const newVideo: VideoSource = {
+      id: `video_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      type: 'link',
+      clipDuration: 5,
+    };
+    setConfig((prev) => ({
+      ...prev,
+      videos: [...prev.videos, newVideo],
+    }));
+  }, []);
+  const handleSeek = useCallback((time: number) => {
+    setCurrentTime(time);
+  }, []);
+  const handleTitlePositionChange = useCallback((x: number, y: number) => {
+    setTitlePosition({ x, y });
+  }, []);
+  const handleGenerate = useCallback(async () => {
+    const exportVideos = config.videos.filter((v) => v.file);
+    if (exportVideos.length === 0) return;
+    if (!requireSubscription('Video Ranking')) return;
+    setIsGenerating(true);
+    setGenerationProgress(0);
+    setExportedBlob(null);
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1920;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      setIsGenerating(false);
+      return;
+    }
+    const loadedVideos: HTMLVideoElement[] = [];
+    for (const video of exportVideos) {
+      const videoEl = document.createElement('video');
+      videoEl.crossOrigin = 'anonymous';
+      if (video.file) {
+        videoEl.src = URL.createObjectURL(video.file);
+      } else if (video.link) {
+        videoEl.src = video.link;
+      }
+      videoEl.muted = true;
+      videoEl.playsInline = true;
+      await new Promise<void>((resolve) => {
+        videoEl.onloadeddata = () => resolve();
+        videoEl.onerror = () => resolve();
+        videoEl.load();
+      });
+      loadedVideos.push(videoEl);
+    }
+    const exportConfig = {
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      videoBitrate: 8000000,
+      audioBitrate: 128000,
+      format: 'webm' as const,
+    };
+    const totalDurationMs = exportVideos.length * VIDEO_DURATION_PER_CLIP_SECONDS * 1000;
+    const timePerVideo = VIDEO_DURATION_PER_CLIP_SECONDS;
+    const renderFrame = (currentTimeSeconds: number) => {
+      ctx.fillStyle = config.background;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const currentVideoIndex = Math.min(
+        Math.floor(currentTimeSeconds / timePerVideo),
+        loadedVideos.length - 1
+      );
+      const currentVideo = loadedVideos[currentVideoIndex];
+      if (currentVideo && currentVideo.readyState >= 2) {
+        const videoAreaHeight = (config.videoHeight / 100) * canvas.height;
+        const videoAreaY = canvas.height - videoAreaHeight;
+        const videoAspect = currentVideo.videoWidth / currentVideo.videoHeight;
+        const areaAspect = canvas.width / videoAreaHeight;
+        let drawWidth = canvas.width;
+        let drawHeight = videoAreaHeight;
+        let drawX = 0;
+        let drawY = videoAreaY;
+        if (videoAspect > areaAspect) {
+          drawHeight = canvas.width / videoAspect;
+          drawY = videoAreaY + (videoAreaHeight - drawHeight) / 2;
+        } else {
+          drawWidth = videoAreaHeight * videoAspect;
+          drawX = (canvas.width - drawWidth) / 2;
+        }
+        ctx.drawImage(currentVideo, drawX, drawY, drawWidth, drawHeight);
+      }
+      if (config.title) {
+        ctx.save();
+        ctx.font = `${textFormat.bold ? 'bold' : 'normal'} ${textFormat.italic ? 'italic' : ''} ${textFormat.fontSize * 2}px ${textFormat.fontFamily}`;
+        ctx.textAlign = textFormat.alignment;
+        ctx.textBaseline = 'top';
+        const titleX = (titlePosition.x / 100) * canvas.width;
+        const titleY = (titlePosition.y / 100) * canvas.height;
+        if (config.titleStroke > 0) {
+          ctx.strokeStyle = config.titleStrokeColor;
+          ctx.lineWidth = config.titleStroke * 2;
+          ctx.strokeText(config.title, titleX, titleY);
+        }
+        ctx.fillStyle = textFormat.color;
+        ctx.fillText(config.title, titleX, titleY);
+        ctx.restore();
+      }
+      if (config.captionsEnabled && loadedVideos.length > 0) {
+        ctx.save();
+        ctx.font = 'bold 32px Inter';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        const captionText = `Video ${currentVideoIndex + 1} of ${loadedVideos.length}`;
+        const captionWidth = ctx.measureText(captionText).width + 40;
+        ctx.fillRect((canvas.width - captionWidth) / 2, canvas.height - 100, captionWidth, 50);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(captionText, canvas.width / 2, canvas.height - 65);
+        ctx.restore();
+      }
+    };
+    try {
+      const blob = await createVideoBlob(
+        canvas,
+        null,
+        totalDurationMs,
+        exportConfig,
+        (progress: ExportProgress) => setGenerationProgress(progress.progress),
+        renderFrame
+      );
+      loadedVideos.forEach((v) => {
+        if (v.src.startsWith('blob:')) {
+          URL.revokeObjectURL(v.src);
+        }
+      });
+      setExportedBlob(blob);
+      setIsGenerating(false);
+      setIsGenerated(true);
+    } catch {
+      setIsGenerating(false);
+    }
+  }, [videosWithSrc, config, textFormat, titlePosition]);
+  const handleCreateNew = useCallback(() => {
+    setIsGenerated(false);
+    setExportedBlob(null);
+    setConfig(INITIAL_CONFIG);
+    setTextFormat(INITIAL_TEXT_FORMAT);
+    setTitlePosition({ x: 50, y: 8 });
+  }, []);
+  const handleDownload = useCallback(() => {
+    if (exportedBlob) {
+      downloadBlob(exportedBlob, generateFilename('ranking_video', 'webm'));
+    }
+  }, [exportedBlob]);
+  return (
+    <div className="min-h-dvh min-h-screen bg-background text-white font-sans flex flex-col safe-area-inset-top">
+      <header className="min-h-16 bg-background border-b border-white/5 flex items-center justify-between px-4 sm:px-6 py-4 shrink-0 z-50">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={onBack}
+            className="w-10 h-10 rounded-full bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 flex items-center justify-center transition-colors touch-target active:scale-95"
+            type="button"
+            aria-label={t('common.goBack')}
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center">
+              <span className="text-lg">🏆</span>
+            </div>
+            <h1 className="text-lg sm:text-xl font-semibold text-white">Video Rankings</h1>
+          </div>
+        </div>
+        <button 
+          className="hidden sm:flex px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-white text-sm font-medium rounded-lg transition-colors border border-white/5 items-center gap-2 touch-target"
+          type="button"
+        >
+          {t('videoRanking.viewRecent')}
+          <ChevronRight size={16} />
+        </button>
+      </header>
+      {isGenerating && (
+        <ProgressOverlay
+          title={t('videoRanking.generating')}
+          progress={generationProgress}
+        />
+      )}
+      {isGenerated && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 safe-area-all">
+          <div className="text-center max-w-md w-full">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-green-500/20 flex items-center justify-center mx-auto mb-4 sm:mb-6">
+              <CheckCircle size={40} className="text-green-500" />
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-white mb-2">{t('videoRanking.readyTitle')}</h2>
+            <p className="text-zinc-400 text-sm sm:text-base mb-4 sm:mb-6">{t('videoRanking.readySubtitle')}</p>
+            <div className="aspect-[9/16] max-h-[200px] sm:max-h-[300px] bg-zinc-900 rounded-lg overflow-hidden mx-auto mb-4 sm:mb-6 relative">
+              <div 
+                className="absolute inset-0"
+                style={{ backgroundColor: config.background }}
+              >
+                {config.title && (
+                  <div
+                    className="absolute top-4 left-0 right-0 text-center px-4"
+                    style={{
+                      fontFamily: textFormat.fontFamily,
+                      fontSize: `${textFormat.fontSize * 0.4}px`,
+                      fontWeight: textFormat.bold ? 'bold' : 'normal',
+                      color: textFormat.color,
+                      textAlign: textFormat.alignment,
+                    }}
+                  >
+                    {config.title}
+                  </div>
+                )}
+                <div className="absolute bottom-0 left-0 right-0 h-3/4 bg-zinc-800 flex items-center justify-center">
+                  <span className="text-zinc-500 text-xs">Video Preview</span>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <button
+                onClick={handleDownload}
+                disabled={!exportedBlob}
+                className="w-full sm:w-auto px-6 py-3.5 min-h-[52px] bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:bg-zinc-700 disabled:cursor-not-allowed rounded-xl text-white font-semibold transition-all flex items-center justify-center gap-2 touch-target active:scale-[0.98]"
+                type="button"
+              >
+                <Download size={20} />
+                {t('videoRanking.download')}
+              </button>
+              <button
+                onClick={handleCreateNew}
+                className="w-full sm:w-auto px-6 py-3.5 min-h-[52px] bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 rounded-xl text-white font-semibold transition-all flex items-center justify-center gap-2 touch-target active:scale-[0.98]"
+                type="button"
+              >
+                <Plus size={20} />
+                {t('videoRanking.createNew')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="flex-1 flex flex-col lg:flex-row">
+        <div className="flex-1 overflow-y-auto order-2 lg:order-1 overscroll-contain custom-scrollbar">
+          <div className="p-4 sm:p-6">
+            <RankingConfigPanel
+              config={config}
+              textFormat={textFormat}
+              onConfigChange={handleConfigChange}
+              onTextFormatChange={handleTextFormatChange}
+              onTitleChange={handleTitleChange}
+              onVideoUpdate={handleVideoUpdate}
+              onVideoMoveUp={handleVideoMoveUp}
+              onVideoMoveDown={handleVideoMoveDown}
+              onVideoDelete={handleVideoDelete}
+              onAddVideo={handleAddVideo}
+              onGenerate={handleGenerate}
+            />
+          </div>
+        </div>
+        <div className="w-full lg:w-[360px] border-b lg:border-b-0 lg:border-l border-white/5 overflow-hidden order-1 lg:order-2 h-[320px] sm:h-[400px] lg:h-auto shrink-0 bg-surface-darkest">
+          <RankingPreview
+            config={config}
+            textFormat={textFormat}
+            isPlaying={isPlaying}
+            currentTime={currentTime}
+            duration={duration}
+            onPlayPause={() => setIsPlaying(!isPlaying)}
+            onSeek={handleSeek}
+            onTitlePositionChange={handleTitlePositionChange}
+            titlePosition={titlePosition}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
