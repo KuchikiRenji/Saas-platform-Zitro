@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { EMAIL_REGEX, MIN_PASSWORD_LENGTH } from '../../../constants/validation';
 import { useTranslation } from '../../../hooks/useTranslation';
@@ -9,17 +9,30 @@ interface LoginProps {
   onBack: () => void;
   onSuccess: () => void;
   onNavigateToSignup: () => void;
+  onNavigateToForgotPassword: () => void;
 }
 
-export const Login = ({ onBack, onSuccess, onNavigateToSignup }: LoginProps) => {
+export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgotPassword }: LoginProps) => {
   const { t } = useTranslation();
-  const { signInWithEmail } = useAuth();
+  const { signInWithEmail, resendConfirmationEmail, user, loading: authLoading } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string; general?: string }>({});
   const [isLoading, setIsLoading] = useState(false);
+  const [isResendingEmail, setIsResendingEmail] = useState(false);
+  const [emailResent, setEmailResent] = useState(false);
+  const loginSuccessRef = useRef(false);
+
+  // Watch for user to become available after successful login
+  useEffect(() => {
+    if (loginSuccessRef.current && user && !authLoading) {
+      loginSuccessRef.current = false;
+      setIsLoading(false);
+      onSuccess();
+    }
+  }, [user, authLoading, onSuccess]);
 
   const emailErrorId = errors.email ? 'login-email-error' : undefined;
   const passwordErrorId = errors.password ? 'login-password-error' : undefined;
@@ -49,16 +62,17 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup }: LoginProps) => 
 
     setIsLoading(true);
     setErrors({});
+    loginSuccessRef.current = false;
 
     try {
       const { error } = await signInWithEmail(email, password);
 
-      setIsLoading(false);
-
       if (error) {
+        setIsLoading(false);
+        loginSuccessRef.current = false;
         if (error.message.includes('Invalid login credentials')) {
           setErrors({ general: t('auth.invalidCredentials') });
-        } else if (error.message.includes('Email not confirmed')) {
+        } else if (error.message.includes('Email not confirmed') || error.message.includes('email_not_confirmed')) {
           setErrors({ general: t('auth.emailNotConfirmed') });
         } else {
           setErrors({ general: error.message });
@@ -66,9 +80,21 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup }: LoginProps) => 
         return;
       }
 
-      onSuccess();
+      // Mark that login was successful
+      loginSuccessRef.current = true;
+      
+      // Wait a moment for state to update, then navigate
+      // The useEffect will also watch for user to become available as a backup
+      setTimeout(() => {
+        if (loginSuccessRef.current) {
+          setIsLoading(false);
+          onSuccess();
+          loginSuccessRef.current = false;
+        }
+      }, 200);
     } catch (error) {
       setIsLoading(false);
+      loginSuccessRef.current = false;
       if (error instanceof TypeError && error.message === 'Failed to fetch') {
         setErrors({ general: 'Network Error: Please check your internet connection or Supabase configuration.' });
       } else {
@@ -86,6 +112,33 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup }: LoginProps) => 
     setPassword(value);
     if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
   };
+
+  const handleResendConfirmation = async () => {
+    if (!email || !EMAIL_REGEX.test(email)) {
+      setErrors({ email: t('auth.emailRequired') });
+      return;
+    }
+
+    setIsResendingEmail(true);
+    setEmailResent(false);
+    setErrors({});
+
+    try {
+      const { error } = await resendConfirmationEmail(email);
+      if (error) {
+        setErrors({ general: error.message });
+      } else {
+        setEmailResent(true);
+        setErrors({});
+      }
+    } catch (error) {
+      setErrors({ general: error instanceof Error ? error.message : 'Failed to resend confirmation email' });
+    } finally {
+      setIsResendingEmail(false);
+    }
+  };
+
+  const isEmailNotConfirmed = errors.general?.includes('not confirmed') || errors.general?.includes('Email not confirmed');
 
   return (
     <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-text-primary)] flex items-center justify-center px-6 py-12 relative overflow-hidden">
@@ -123,6 +176,23 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup }: LoginProps) => 
             {errors.general && (
               <div role="alert" className="p-3 rounded-xl bg-[var(--color-brand-error)]/10 border border-[var(--color-brand-error)]/20">
                 <p className="text-sm text-[var(--color-brand-error)]">{errors.general}</p>
+                {isEmailNotConfirmed && (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={handleResendConfirmation}
+                      disabled={isResendingEmail || emailResent}
+                      className="text-sm text-[var(--color-brand-primary)] hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isResendingEmail ? 'Resending...' : emailResent ? 'Email sent! Check your inbox.' : 'Resend confirmation email'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            {emailResent && !errors.general && (
+              <div role="alert" className="p-3 rounded-xl bg-green-500/10 border border-green-500/20">
+                <p className="text-sm text-green-500">Confirmation email sent! Please check your inbox.</p>
               </div>
             )}
             <fieldset className="space-y-6">
@@ -205,6 +275,7 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup }: LoginProps) => 
               </label>
               <button
                 type="button"
+                onClick={onNavigateToForgotPassword}
                 className="text-sm text-[var(--color-brand-primary)] hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
                 aria-label={t('auth.forgotPassword')}
               >

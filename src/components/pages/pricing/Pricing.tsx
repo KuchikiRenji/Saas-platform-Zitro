@@ -195,7 +195,9 @@ export const Pricing = ({ onBack }: PricingProps) => {
           const icon = getPlanIcon(plan.name);
           const isPopular = index === popularPlanIndex;
           const isCurrent = plan.id === currentPlanId;
-          const monthlyPrice = plan.price_monthly ?? 0;
+          // Convert from cents to dollars
+          const monthlyPriceInCents = plan.price_monthly ?? 0;
+          const monthlyPrice = monthlyPriceInCents / 100;
           const monthlyEquivalent = monthlyPrice * 0.5;
           const yearlyTotal = monthlyPrice * 12 * 0.5;
           const displayPrice = isAnnual ? monthlyEquivalent : monthlyPrice;

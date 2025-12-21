@@ -13,9 +13,16 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
   
   const [prompt, setPrompt] = useState('');
   const [language, setLanguage] = useState('en');
-  const [durationSeconds, setDurationSeconds] = useState(5);
+  const [durationSeconds, setDurationSeconds] = useState(8); // Runway API only accepts 4, 6, or 8. veo3 models require 8
   const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9' | '1:1'>('9:16');
   const [model, setModel] = useState<RunwayModel>('veo3');
+  
+  // Update duration when model changes - veo3 models require duration 8
+  useEffect(() => {
+    if (model.startsWith('veo3') && durationSeconds !== 8) {
+      setDurationSeconds(8);
+    }
+  }, [model]); // Only depend on model, not durationSeconds to avoid infinite loop
 
   const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -164,8 +171,9 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
                     onChange={(e) => setDurationSeconds(Number(e.target.value))}
                     className="w-full bg-zinc-950 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40 appearance-none cursor-pointer"
                   >
-                    <option value={5}>5 Seconds</option>
-                    <option value={10}>10 Seconds</option>
+                    <option value={4}>4 Seconds</option>
+                    <option value={6}>6 Seconds</option>
+                    <option value={8}>8 Seconds</option>
                   </select>
                 </div>
 

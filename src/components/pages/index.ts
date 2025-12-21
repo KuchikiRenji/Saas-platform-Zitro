@@ -3,4 +3,4 @@ export { Library } from './library';
 export { Profile } from './profile';
 export { Pricing } from './pricing';
 export { LandingPageViblo, ServicePage } from './landing';
-export { Login, Signup } from './auth';
+export { Login, Signup, ForgotPassword, ResetPassword } from './auth';

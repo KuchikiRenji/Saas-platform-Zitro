@@ -1,4 +1,4 @@
-import { useState, useCallback, Suspense, lazy, useEffect, useMemo } from 'react';
+import { useState, useCallback, Suspense, lazy, useEffect } from 'react';
 import { AnalyticsListener } from './lib/analytics';
 import './i18n';
 import { useTranslation } from './hooks/useTranslation';
@@ -15,6 +15,8 @@ import {
   ServicePage,
   Login,
   Signup,
+  ForgotPassword,
+  ResetPassword,
   ErrorBoundary,
   MobileBottomNav,
   PaywallModal
@@ -23,9 +25,46 @@ import { PageContainer } from './components/common/layout';
 import { DESIGN_TOKENS, CREATE_OPTIONS, CSS_CUSTOM_PROPERTIES } from './constants';
 import { BottomSheet } from './components/shared/BottomSheet';
 import { buildUrl, resolveViewFromLocation, resolveCreationMode, type ViewType, type CreationMode } from './constants/routes';
-import { SUPABASE_CONFIGURED } from './lib/supabase';
 
-const PUBLIC_VIEWS: ViewType[] = ['landing', 'login', 'signup', 'pricing', 'services', 'home', 'library', 'profile'];
+// Views that are publicly accessible (no auth required to view)
+// Auth is only required when actually using AI features (handled in individual components)
+const PUBLIC_VIEWS: ViewType[] = [
+  'landing',
+  'login',
+  'signup',
+  'forgot-password',
+  'reset-password',
+  'pricing',
+  'services',
+  'home',
+  'library',
+  'profile',
+  // All feature views - users can browse but auth required for AI usage
+  'edit-video',
+  'create-story',
+  'create-image',
+  'video-ranking',
+  'text-story',
+  'story-video',
+  'split-screen',
+  'auto-clipping',
+  'voice-clone',
+  'video-transcriber',
+  'video-downloader',
+  'download-instagram',
+  'download-tiktok',
+  'download-youtube',
+  'streamer-blur',
+  'quick-subtitles',
+  'reddit-video',
+  'background-remover',
+  'vocal-remover',
+  'mp3-converter',
+  'video-compressor',
+  'audio-balancer',
+  'speech-enhancer',
+  'veo3-video',
+];
 
 interface CreateBottomSheetProps {
   isOpen: boolean;
@@ -67,27 +106,38 @@ const CreateBottomSheet = ({ isOpen, onClose, onNavigate }: CreateBottomSheetPro
 
 const ProtectedViewWrapper: React.FC<{ children: React.ReactNode; currentView: ViewType }> = ({ children, currentView }) => {
   const { user, profile, loading: authLoading } = useAuth();
-  const { isActive, loading: subLoading } = useSubscription();
+  const { loading: subLoading } = useSubscription();
   const { showPaywall } = usePaywallContext();
   const { t } = useTranslation();
 
   const isPublic = PUBLIC_VIEWS.includes(currentView);
+  
+  // Only admin dashboard requires auth
+  const requiresAuth = currentView === 'clash';
 
   useEffect(() => {
-    if (!isPublic && !authLoading && !subLoading) {
-      if (!user || (!isActive && !profile?.is_admin)) {
+    // Only show paywall for admin dashboard
+    if (requiresAuth && !authLoading && !subLoading) {
+      if (!user || !profile?.is_admin) {
         showPaywall(t(`nav.${currentView.replace('-', '')}`) || currentView, true);
       }
     } else if (isPublic) {
       window.dispatchEvent(new CustomEvent('app:hide-paywall-forced'));
     }
-  }, [isPublic, authLoading, subLoading, user, profile, isActive, currentView, showPaywall, t]);
+  }, [requiresAuth, isPublic, authLoading, subLoading, user, profile, currentView, showPaywall, t]);
 
-  if (authLoading || subLoading) return <LoadingFallback />;
+  // Only show loading for views that require auth
+  // Public views should render immediately
+  if (requiresAuth && (authLoading || subLoading)) {
+    return <LoadingFallback />;
+  }
 
-  const isBlocked = !isPublic && (!user || (!isActive && !profile?.is_admin));
-  if (isBlocked) return null;
+  // Only block admin dashboard
+  if (requiresAuth && (!user || !profile?.is_admin)) {
+    return null;
+  }
 
+  // All other views are accessible (auth checked at feature level)
   return <>{children}</>;
 };
 const EditVideo = lazy(() => import('./components').then(module => ({ default: module.EditVideo })));
@@ -276,12 +326,30 @@ const App = () => {
           onBack={() => handleNavigate('landing')}
           onSuccess={handleAuthSuccess}
           onNavigateToSignup={() => handleNavigate('signup')}
+          onNavigateToForgotPassword={() => handleNavigate('forgot-password')}
         />
       );
     }
     if (currentView === 'signup') {
       return (
         <Signup
+          onBack={() => handleNavigate('landing')}
+          onSuccess={handleAuthSuccess}
+          onNavigateToLogin={() => handleNavigate('login')}
+        />
+      );
+    }
+    if (currentView === 'forgot-password') {
+      return (
+        <ForgotPassword
+          onBack={() => handleNavigate('landing')}
+          onNavigateToLogin={() => handleNavigate('login')}
+        />
+      );
+    }
+    if (currentView === 'reset-password') {
+      return (
+        <ResetPassword
           onBack={() => handleNavigate('landing')}
           onSuccess={handleAuthSuccess}
           onNavigateToLogin={() => handleNavigate('login')}

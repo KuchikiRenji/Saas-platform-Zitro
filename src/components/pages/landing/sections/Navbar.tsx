@@ -61,13 +61,13 @@ export const Navbar = ({ onNavigate }: NavbarProps) => {
           <LanguageToggle />
           <button onClick={() => onNavigate('services')} className={styles.navLink} type="button" aria-label={t('nav.services')}>{t('nav.services')}</button>
           <button onClick={() => onNavigate('login')} className={styles.loginButton} type="button" aria-label={t('auth.logIn')}>{t('auth.logIn')}</button>
-          <button onClick={() => onNavigate('signup')} className={styles.ctaButton} type="button" aria-label={t('home.tryZitroAI')}>
+          <button onClick={() => onNavigate('home')} className={styles.ctaButton} type="button" aria-label={t('home.tryZitroAI')}>
             <span>{t('home.tryZitroAI')}</span>
             <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>
         <div className={styles.mobileActions}>
-          <button onClick={() => onNavigate('signup')} className={styles.mobileCtaButton} type="button" aria-label={t('landing.hero.cta')}>
+          <button onClick={() => onNavigate('home')} className={styles.mobileCtaButton} type="button" aria-label={t('landing.hero.cta')}>
             {t('landing.hero.cta')}
           </button>
           <button

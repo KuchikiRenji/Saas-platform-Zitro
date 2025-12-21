@@ -37,16 +37,90 @@ export const runwayService = {
 
     const modelToUse = request.model || 'gen3a_turbo';
 
-    const taskData = await invokeEdgeFunction<{ id?: string }>('runway-proxy', {
+    // Runway API only accepts duration: 4, 6, or 8 seconds
+    // Round to nearest valid value
+    let duration = request.seconds || 6;
+    if (duration <= 4) duration = 4;
+    else if (duration <= 6) duration = 6;
+    else duration = 8;
+
+    // Some models might have specific duration requirements
+    // Based on validation error "expected 8", veo3 models may require duration: 8
+    // For veo3 models, use duration 8 if user selected 6 or less
+    let finalDuration = duration;
+    if (modelToUse.startsWith('veo3')) {
+      // veo3 models seem to require duration: 8 based on validation error
+      if (duration < 8) {
+        console.log(`ℹ️ veo3 model requires duration: 8, adjusting from ${duration} to 8`);
+        finalDuration = 8;
+      }
+    }
+
+    // Runway API request format
+    // Ensure duration is a number (not string) and is one of: 4, 6, or 8
+    const requestBody: Record<string, unknown> = {
+      promptText: finalPrompt,
+      model: modelToUse,
+      duration: finalDuration, // Must be number: 4, 6, or 8
+      ratio: resolution,
+    };
+    
+    // Ensure all values are the correct type
+    console.log('📤 Request body types:', {
+      promptText: typeof requestBody.promptText,
+      model: typeof requestBody.model,
+      duration: typeof requestBody.duration,
+      ratio: typeof requestBody.ratio,
+      durationValue: requestBody.duration
+    });
+    
+    // Add audio field (optional but might help)
+    // requestBody.audio = true; // Uncomment if needed
+    
+    console.log('📤 Sending to Runway API:', {
+      promptText: finalPrompt.substring(0, 50) + '...',
+      model: modelToUse,
+      duration: duration,
+      ratio: resolution,
+      fullBody: requestBody,
+      bodyString: JSON.stringify(requestBody)
+    });
+    
+    const taskData = await invokeEdgeFunction<{ id?: string; error?: string; message?: string; details?: unknown; issues?: unknown[] }>('runway-proxy', {
       path: '/text_to_video',
       method: 'POST',
-      body: {
-        promptText: finalPrompt,
-        model: modelToUse,
-        duration: request.seconds || 5,
-        ratio: resolution,
-      }
+      body: requestBody
     });
+
+    // Check if Runway returned an error
+    if (taskData.error) {
+      console.error('❌ Runway service error:', taskData);
+      let errorMessage = taskData.error;
+      
+      // Include issues if available
+      if (taskData.details && typeof taskData.details === 'object') {
+        const details = taskData.details as { issues?: unknown[] };
+        if (details.issues && Array.isArray(details.issues) && details.issues.length > 0) {
+          const issuesText = details.issues.map(issue => {
+            if (typeof issue === 'string') return issue;
+            if (issue && typeof issue === 'object' && 'path' in issue) {
+              const path = (issue as { path?: unknown[] }).path;
+              const message = (issue as { message?: string }).message || String(issue);
+              return path ? `${path.join('.')}: ${message}` : message;
+            }
+            return JSON.stringify(issue);
+          }).join('; ');
+          errorMessage = `${errorMessage}\n\nValidation Issues:\n${issuesText}`;
+        }
+      }
+      
+      const errorDetails = taskData.details ? `\n\nFull Details: ${JSON.stringify(taskData.details, null, 2)}` : '';
+      throw new Error(`${errorMessage}${errorDetails}`);
+    }
+    
+    if (taskData.message && !taskData.id) {
+      throw new Error(taskData.message);
+    }
 
     const taskId = taskData.id;
 

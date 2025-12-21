@@ -59,6 +59,7 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
   const [selectedImage, setSelectedImage] = useState<GeneratedImage | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const generationRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -66,8 +67,14 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
       if (generationRef.current) {
         clearInterval(generationRef.current);
       }
+      // Clean up blob URLs when component unmounts
+      generatedImages.forEach(img => {
+        if (img.url.startsWith('blob:')) {
+          URL.revokeObjectURL(img.url);
+        }
+      });
     };
-  }, []);
+  }, [generatedImages]);
 
   const styleLabels = useMemo<Record<StyleKey, string>>(
     () => ({
@@ -86,9 +93,11 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
   const generate = useCallback(async () => {
     if (!prompt.trim()) return;
     if (!requireSubscription('AI Images')) return;
+    
     setIsGenerating(true);
     setGenerationProgress(0);
     setCurrentStep(0);
+    setError(null);
 
     // Fake progress for UX while waiting for API
     let step = 0;
@@ -104,6 +113,9 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
       const styleWords = STYLE_KEYWORDS[style].join(', ');
       const enhancedPrompt = `${prompt}. Style: ${style}. Keywords: ${styleWords}. ${negativePrompt ? `Avoid: ${negativePrompt}` : ''}`;
 
+      console.log('🚀 Starting image generation...');
+      setGenerationProgress(85); // Update progress when API call starts
+      
       const response = await imageService.generateImage({
         prompt: enhancedPrompt,
         size: size,
@@ -111,29 +123,73 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
         quality: 'standard'
       });
 
+      console.log('✅ Image generated, converting base64 to blob...');
+      setGenerationProgress(95); // Update progress when conversion starts
+
+      // OpenAI now returns base64 instead of URL to avoid timeout/CORS issues
+      let imageUrl: string;
+      try {
+        if (response.data[0].b64_json) {
+          // Convert base64 to blob URL
+          const base64Data = response.data[0].b64_json;
+          const byteCharacters = atob(base64Data);
+          const byteNumbers = new Array(byteCharacters.length);
+          for (let i = 0; i < byteCharacters.length; i++) {
+            byteNumbers[i] = byteCharacters.charCodeAt(i);
+          }
+          const byteArray = new Uint8Array(byteNumbers);
+          const blob = new Blob([byteArray], { type: 'image/png' });
+          imageUrl = URL.createObjectURL(blob);
+          console.log('✅ Base64 image converted to blob URL');
+          setGenerationProgress(100);
+        } else if (response.data[0].url) {
+          // Fallback: if URL is provided (shouldn't happen with b64_json format)
+          console.warn('⚠️ Received URL instead of base64, using URL');
+          imageUrl = response.data[0].url;
+          setGenerationProgress(100);
+        } else {
+          throw new Error('No image data received (neither b64_json nor url)');
+        }
+      } catch (conversionError) {
+        console.error('❌ Failed to convert base64 to blob:', conversionError);
+        setError('Failed to process image data. Please try again.');
+        setGenerationProgress(0);
+        throw conversionError;
+      }
+
       const newImage: GeneratedImage = {
         id: `img_${Date.now()}`,
-        url: response.data[0].url,
+        url: imageUrl,
         prompt: response.data[0].revised_prompt || prompt,
-          style,
-          aspectRatio,
-          isFavorite: false,
+        style,
+        aspectRatio,
+        isFavorite: false,
       };
         
       setGeneratedImages([newImage]);
-      setGenerationProgress(100);
-    } catch (error) {
-      console.error('Generation failed:', error);
-      // Ideally show error via toast
-    } finally {
+      console.log('✅ Image generation complete!');
+      
+      // Clear interval after success
       if (generationRef.current) {
         clearInterval(generationRef.current);
+        generationRef.current = null;
       }
-        setIsGenerating(false);
-        setGenerationProgress(0);
-        setCurrentStep(0);
+      setIsGenerating(false);
+    } catch (error) {
+      console.error('❌ Generation failed:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Failed to generate image';
+      setError(errorMessage);
+      setGenerationProgress(0);
+      
+      // Clear interval on error
+      if (generationRef.current) {
+        clearInterval(generationRef.current);
+        generationRef.current = null;
       }
-  }, [prompt, style, aspectRatio, negativePrompt]);
+      setIsGenerating(false);
+      setCurrentStep(0);
+    }
+  }, [prompt, style, aspectRatio, negativePrompt, requireSubscription]);
 
   const handleRegenerate = useCallback((imageId: string) => {
     generate();
@@ -268,6 +324,13 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
             )}
           </button>
 
+          {error && (
+            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400 text-xs animate-fade-in">
+              <p className="font-semibold mb-1">Error:</p>
+              <p>{error}</p>
+            </div>
+          )}
+
           {isGenerating && (
             <div className="space-y-2 animate-fade-in">
               <div className="flex justify-between text-xs text-zinc-400">
@@ -304,6 +367,29 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
                     className="w-full h-full object-contain cursor-pointer" 
                     alt={img.prompt}
                     onClick={() => setSelectedImage(img)}
+                    loading="eager"
+                    onError={(e) => {
+                      console.error('❌ Failed to load image:', img.url, e);
+                      const target = e.currentTarget;
+                      const parent = target.parentElement;
+                      if (parent && !parent.querySelector('.image-error-message')) {
+                        target.style.display = 'none';
+                        // Show error message
+                        const errorDiv = document.createElement('div');
+                        errorDiv.className = 'image-error-message absolute inset-0 flex items-center justify-center bg-red-500/10 text-red-400 p-4 text-center rounded-lg';
+                        errorDiv.innerHTML = `
+                          <div class="text-center">
+                            <p class="font-semibold mb-2">Failed to load image</p>
+                            <p class="text-xs text-red-300">The image URL may have expired or there was a network error.</p>
+                            ${img.url.startsWith('blob:') ? '' : `<p class="text-xs text-red-400 mt-2">Original URL: ${img.url.substring(0, 50)}...</p>`}
+                          </div>
+                        `;
+                        parent.appendChild(errorDiv);
+                      }
+                    }}
+                    onLoad={() => {
+                      console.log('✅ Image loaded successfully');
+                    }}
                   />
                   <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button 

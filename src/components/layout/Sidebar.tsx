@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
-import { Home, FolderOpen, User, ChevronRight, HelpCircle, MessageCircle, Gift, Globe, Sparkles } from 'lucide-react';
+import { Home, FolderOpen, User, ChevronRight, HelpCircle, Gift, Globe, Sparkles } from 'lucide-react';
 import { SidebarProps, ViewType } from '../../types';
 import { useTranslation } from '../../hooks/useTranslation';
 import { useCredits } from '../../hooks/useCredits';
@@ -7,6 +7,7 @@ import { useSubscription } from '../../hooks/useSubscription';
 import { DESIGN_TOKENS } from '../../constants';
 import { NavItem } from './NavItem';
 import { UsageBar } from './UsageBar';
+import { DiscordIcon } from '../shared/SocialIcons';
 import styles from './Sidebar.module.css';
 
 const NAV_ITEMS = [
@@ -227,7 +228,7 @@ export const Sidebar = ({ currentView, onNavigate }: SidebarProps) => {
               aria-label={`Switch to ${currentLanguage === 'fr' ? 'English' : 'Français'}`}
             >
               <Globe size={16} aria-hidden="true" />
-              <span>{currentLanguage === 'fr' ? 'EN' : 'FR'}</span>
+              <span className={styles.footerButtonText}>{currentLanguage === 'fr' ? 'EN' : 'FR'}</span>
             </button>
 
             <a
@@ -237,7 +238,7 @@ export const Sidebar = ({ currentView, onNavigate }: SidebarProps) => {
               className={styles.footerButton}
             >
               <HelpCircle size={16} aria-hidden="true" />
-              <span>{t('sidebar.support')}</span>
+              <span className={styles.footerButtonText}>{t('sidebar.support')}</span>
             </a>
 
             <a
@@ -247,8 +248,8 @@ export const Sidebar = ({ currentView, onNavigate }: SidebarProps) => {
               className={`${styles.footerButton} ${styles.footerAccent}`}
               aria-label="Join Discord community"
             >
-              <MessageCircle size={18} aria-hidden="true" />
-              <span>Discord</span>
+              <DiscordIcon size={18} className={styles.discordIcon} />
+              <span className={styles.footerButtonText}>Discord</span>
             </a>
 
             <button
@@ -257,7 +258,7 @@ export const Sidebar = ({ currentView, onNavigate }: SidebarProps) => {
               aria-label={t('sidebar.affiliateProgram')}
             >
               <Gift size={18} aria-hidden="true" />
-              <span>{t('sidebar.affiliateProgram')}</span>
+              <span className={styles.footerButtonText}>{t('sidebar.affiliateProgram')}</span>
             </button>
           </footer>
         </div>

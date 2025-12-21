@@ -114,6 +114,9 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .asideClosed {
@@ -168,17 +171,21 @@
 }
 
 .nav {
-  flex: 1;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 0.5rem 0.5rem 0;
   gap: 0.25rem;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .usageSection {
   padding: 0.5rem 0.5rem;
   margin: 0 0.25rem 0.25rem;
+  flex-shrink: 0;
 }
 
 .usageTitle {
@@ -223,17 +230,22 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.5rem;
-  padding: 0 0.5rem 1rem;
+  padding: 0.5rem 0.5rem;
+  margin-top: auto;
+  flex-shrink: 0;
+  min-height: fit-content;
 }
 
 @media (min-width: 1024px) {
   .footer {
+    padding: 0 0.5rem;
     padding-bottom: calc(env(safe-area-inset-bottom) + var(--sidebar-footer-bottom, 0px));
   }
 }
 
 .footerButton {
-  height: 3rem;
+  height: 2.75rem;
+  min-height: 2.75rem;
   border-radius: 0.75rem;
   border: 1px solid var(--sidebar-outline-quiet);
   background: var(--sidebar-surface);
@@ -242,10 +254,34 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
-  font-size: 0.625rem;
+  gap: 0.125rem;
+  font-size: 0.5625rem;
   font-weight: 650;
   transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease, color 150ms ease;
+  padding: 0.25rem;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 375px) {
+  .footerButton {
+    height: 3rem;
+    min-height: 3rem;
+    font-size: 0.625rem;
+    gap: 0.25rem;
+  }
+}
+
+.footerButtonText {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .footerButtonText {
+    display: block;
+  }
 }
 
 .footerButton:hover {
@@ -273,6 +309,11 @@
   border-color: color-mix(in srgb, var(--color-brand-primary) 26%, transparent);
   background: color-mix(in srgb, var(--color-brand-primary) 14%, transparent);
   color: var(--color-text-primary);
+}
+
+.discordIcon {
+  color: currentColor;
+  flex-shrink: 0;
 }
 
 .logo {

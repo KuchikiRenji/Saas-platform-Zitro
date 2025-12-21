@@ -4,12 +4,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 0.75rem 0.25rem;
+  padding: 0.875rem 0.5rem;
   border-radius: 0.875rem;
   border: 1px solid color-mix(in srgb, var(--color-text-primary) 3%, transparent);
   background: color-mix(in srgb, var(--color-surface) 70%, transparent);
   color: color-mix(in srgb, var(--color-text-primary) 60%, transparent);
   transition: transform 150ms ease, border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+  min-height: fit-content;
+  gap: 0.5rem;
 }
 
 .item:hover {
@@ -35,18 +37,45 @@
 
 .icon {
   display: block;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+
+@media (min-width: 375px) {
+  .icon {
+    width: 26px;
+    height: 26px;
+  }
 }
 
 .label {
-  margin-top: 0.35rem;
-  font-size: 0.5625rem;
+  font-size: 0.625rem;
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  color: inherit;
+  opacity: 1;
+}
+
+@media (min-width: 375px) {
+  .label {
+    font-size: 0.6875rem;
+  }
+}
+
+@media (min-width: 640px) {
+  .label {
+    font-size: 0.75rem;
+  }
 }
 
 

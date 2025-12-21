@@ -1,1 +1,1 @@
-postgresql://postgres.edmmbwiifjmruhzvlgnh:[YOUR-PASSWORD]@aws-1-us-east-1.pooler.supabase.com:6543/postgres
+postgresql://postgres.edmmbwiifjmruhzvlgnh@aws-1-us-east-1.pooler.supabase.com:5432/postgres

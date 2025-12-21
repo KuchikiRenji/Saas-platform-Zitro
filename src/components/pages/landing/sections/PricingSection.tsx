@@ -3,6 +3,7 @@ import { Sparkles, User, Star, Crown, ChevronRight, Loader2 } from 'lucide-react
 import { useTranslation } from '../../../../hooks/useTranslation';
 import { supabase, SUPABASE_CONFIGURED } from '../../../../lib/supabase';
 import { ViewType } from '../../../../types';
+import { FeaturesComparisonSection } from './FeaturesComparisonSection';
 import styles from '../LandingPage.module.css';
 
 interface SubscriptionPlan {
@@ -128,7 +129,9 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
             const planId = getPlanId(plan.name);
             const icon = getPlanIcon(plan.name);
             const isPopular = index === popularPlanIndex;
-            const monthlyPrice = plan.price_monthly ?? 0;
+            // Convert from cents to dollars
+            const monthlyPriceInCents = plan.price_monthly ?? 0;
+            const monthlyPrice = monthlyPriceInCents / 100;
             const monthlyEquivalent = monthlyPrice * 0.5;
             const yearlyTotal = monthlyPrice * 12 * 0.5;
             const displayPrice = isAnnual ? monthlyEquivalent : monthlyPrice;
@@ -197,6 +200,7 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
             );
           })}
         </div>
+        <FeaturesComparisonSection />
       </div>
     </section>
   );

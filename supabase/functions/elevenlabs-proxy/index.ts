@@ -5,7 +5,7 @@ import { jsonResponse } from '../_shared/http.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-elevenlabs-path',
 }
 
 const action = 'OPEN_PRICING'
@@ -32,24 +32,60 @@ serve(async (req) => {
     const active = await hasActiveSubscription(supabase, user.id)
     if (!active) return jsonResponse(paywallPayload('Active subscription required', action), 402, corsHeaders)
 
+    const contentType = req.headers.get('content-type') || ''
+    
+    // Handle FormData for voice cloning (multipart/form-data)
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await req.formData()
+      const path = req.headers.get('x-elevenlabs-path') || '/voices/add'
+      
+      // Only allow voice cloning endpoints
+      if (!path.startsWith('/voices/')) {
+        return jsonResponse({ error: 'Invalid ElevenLabs path for FormData' }, 400, corsHeaders)
+      }
+      
+      const ELEVENLABS_API_KEY = Deno.env.get('ELEVENLABS_API_KEY')
+      if (!ELEVENLABS_API_KEY) {
+        return jsonResponse({ error: 'Server configuration error - ELEVENLABS_API_KEY not set' }, 500, corsHeaders)
+      }
+
+      const response = await fetch(`https://api.elevenlabs.io/v1${path}`, {
+        method: 'POST',
+        headers: {
+          'xi-api-key': ELEVENLABS_API_KEY
+          // Don't set Content-Type - browser sets it with boundary for FormData
+        },
+        body: formData
+      })
+
+      const data = await response.json()
+      return jsonResponse(data, response.status, corsHeaders)
+    }
+
+    // Handle JSON requests (TTS and other endpoints)
     const parsed = requestSchema.parse(await req.json())
     const path = parsed.path
-    if (!path.startsWith('/text-to-speech/')) return jsonResponse({ error: 'Invalid ElevenLabs path' }, 400, corsHeaders)
+    
+    // Allow both TTS and voice management endpoints
+    if (!path.startsWith('/text-to-speech/') && !path.startsWith('/voices/')) {
+      return jsonResponse({ error: 'Invalid ElevenLabs path. Allowed: /text-to-speech/* or /voices/*' }, 400, corsHeaders)
+    }
+    
     const method = parsed.method || 'POST'
     const body = parsed.body
-    const contentType = parsed.contentType
+    const parsedContentType = parsed.contentType
     const ELEVENLABS_API_KEY = Deno.env.get('ELEVENLABS_API_KEY')
 
     if (!ELEVENLABS_API_KEY) {
-      return jsonResponse({ error: 'Server configuration error' }, 500, corsHeaders)
+      return jsonResponse({ error: 'Server configuration error - ELEVENLABS_API_KEY not set' }, 500, corsHeaders)
     }
 
     const headers: Record<string, string> = {
       'xi-api-key': ELEVENLABS_API_KEY
     }
     
-    if (contentType) {
-        headers['Content-Type'] = contentType
+    if (parsedContentType) {
+        headers['Content-Type'] = parsedContentType
     } else {
         headers['Content-Type'] = 'application/json'
     }
