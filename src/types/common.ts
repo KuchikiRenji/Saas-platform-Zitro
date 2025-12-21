@@ -14,6 +14,8 @@ export type ViewType =
   | 'landing'
   | 'login'
   | 'signup'
+  | 'forgot-password'
+  | 'reset-password'
   | 'home'
   | 'library'
   | 'profile'

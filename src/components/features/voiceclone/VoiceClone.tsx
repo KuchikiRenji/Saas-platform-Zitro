@@ -212,14 +212,19 @@ export const VoiceClone = ({ onBack }: VoiceCloneProps) => {
   }, [recordedUrl, generatedAudioUrl]);
 
   const playGeneratedAudio = useCallback(() => {
-     if (generatedAudioUrl && audioRef.current) {
+    if (generatedAudioUrl && audioRef.current) {
       if (isPlaying) {
         audioRef.current.pause();
         setIsPlaying(false);
       } else {
-        audioRef.current.play();
+        audioRef.current.play().catch((error) => {
+          console.error('Failed to play audio:', error);
+          setIsPlaying(false);
+        });
         setIsPlaying(true);
       }
+    } else if (!generatedAudioUrl) {
+      console.warn('No audio URL available to play');
     }
   }, [isPlaying, generatedAudioUrl]);
 
@@ -338,6 +343,7 @@ export const VoiceClone = ({ onBack }: VoiceCloneProps) => {
           onDownload={downloadAudio}
           onReset={resetState}
           onAudioEnded={() => setIsPlaying(false)}
+          onBack={onBack}
         />
       )}
 

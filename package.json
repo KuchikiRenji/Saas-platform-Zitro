@@ -22,9 +22,11 @@
     "express": "^4.18.2",
     "i18next": "^25.6.3",
     "lucide-react": "^0.554.0",
+    "nodemailer": "^7.0.11",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-i18next": "^16.3.5"
+    "react-i18next": "^16.3.5",
+    "supabase": "^2.67.3"
   },
   "devDependencies": {
     "@axe-core/react": "^4.11.0",

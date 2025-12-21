@@ -6,6 +6,8 @@ export const VIEW_PATHS: Record<ViewType, string> = {
   landing: '/',
   login: '/login',
   signup: '/signup',
+  'forgot-password': '/forgot-password',
+  'reset-password': '/reset-password',
   home: '/home',
   library: '/library',
   profile: '/profile',

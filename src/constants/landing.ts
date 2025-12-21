@@ -5,16 +5,16 @@ export interface TestimonialAuthor {
 }
 
 export const TESTIMONIAL_AUTHORS: TestimonialAuthor[] = [
-  { name: 'Tasha Williams', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=tasha', key: 'tasha' },
-  { name: 'Ali Rahman', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=ali', key: 'ali' },
-  { name: 'Mike Chen', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=mike', key: 'mike' },
-  { name: 'Jennifer Moore', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=jennifer', key: 'jennifer' },
-  { name: 'Brandon Torres', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=brandon', key: 'brandon' },
-  { name: 'Kevin Anderson', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=kevin', key: 'kevin' },
-  { name: 'Leo Martinez', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=leo', key: 'leo' },
-  { name: 'Sahil Patel', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=sahil', key: 'sahil' },
-  { name: 'Nia Jackson', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=nia', key: 'nia' },
-  { name: 'Marina Rodriguez', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=marina', key: 'marina' },
+  { name: 'Tasha Williams', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&h=150&fit=crop&crop=faces', key: 'tasha' },
+  { name: 'Ali Rahman', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&h=150&fit=crop&crop=faces', key: 'ali' },
+  { name: 'Mike Chen', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&h=150&fit=crop&crop=faces', key: 'mike' },
+  { name: 'Jennifer Moore', avatar: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150&h=150&fit=crop&crop=faces', key: 'jennifer' },
+  { name: 'Brandon Torres', avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=150&h=150&fit=crop&crop=faces', key: 'brandon' },
+  { name: 'Kevin Anderson', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&h=150&fit=crop&crop=faces', key: 'kevin' },
+  { name: 'Leo Martinez', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&h=150&fit=crop&crop=faces', key: 'leo' },
+  { name: 'Sahil Patel', avatar: 'https://images.unsplash.com/photo-1507591064344-4c6ce005b128?w=150&h=150&fit=crop&crop=faces', key: 'sahil' },
+  { name: 'Nia Jackson', avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&h=150&fit=crop&crop=faces', key: 'nia' },
+  { name: 'Marina Rodriguez', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&h=150&fit=crop&crop=faces', key: 'marina' },
 ];
 
 export interface PricingPlan {

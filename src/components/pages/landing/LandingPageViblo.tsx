@@ -5,10 +5,12 @@ import { HeroSection } from './sections/HeroSection';
 import { ViralClipsSection } from './sections/ViralClipsSection';
 import { SimpleStepsSection } from './sections/SimpleStepsSection';
 import { TestimonialsSection } from './sections/TestimonialsSection';
+import { StatisticsSection } from './sections/StatisticsSection';
 import { PricingSection } from './sections/PricingSection';
 import { FaqSection } from './sections/FaqSection';
 import { CtaSection } from './sections/CtaSection';
 import { Footer } from './sections/Footer';
+import { LaunchCtaSection } from './sections/LaunchCtaSection';
 
 /**
  * ANTI-SLOP VERIFICATION PROTOCOL
@@ -47,11 +49,13 @@ export const LandingPageViblo = ({ onNavigate }: LandingPageVibloProps) => {
         <ViralClipsSection />
         <SimpleStepsSection />
         <TestimonialsSection />
+        <StatisticsSection onNavigate={onNavigate} />
         <PricingSection onNavigate={onNavigate} />
         <FaqSection />
         <CtaSection onNavigate={onNavigate} />
       </main>
 
+      <LaunchCtaSection onNavigate={onNavigate} />
       <Footer />
     </div>
   );

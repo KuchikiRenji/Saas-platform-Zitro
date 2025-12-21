@@ -75,6 +75,13 @@ export async function invokeEdgeFunction<T>(
   const { data: { session } } = await supabase.auth.getSession();
   
   try {
+    console.log('🔵 Calling edge function:', {
+      functionName,
+      url: getEdgeFunctionUrl(functionName),
+      hasSession: !!session?.access_token,
+      body: body,
+      method: options?.method || 'POST'
+    })
     const response = await fetch(getEdgeFunctionUrl(functionName), {
       method: options?.method || 'POST',
       headers: {
@@ -83,7 +90,11 @@ export async function invokeEdgeFunction<T>(
       },
       body: body ? JSON.stringify(body) : undefined,
     });
-
+    console.log('🟢 Edge function response:', {
+      status: response.status,
+      statusText: response.statusText,
+      ok: response.ok
+    })
     if (response.status === 402) {
       const payload = await readJsonSafely(response);
       if (isPaywallErrorPayload(payload)) {
@@ -94,14 +105,69 @@ export async function invokeEdgeFunction<T>(
     }
 
     if (!response.ok) {
-      const payload = await readJsonSafely(response);
-      if (isRecord(payload) && typeof payload.error === 'string') {
-        throw new Error(payload.error);
+      let payload
+      try {
+        payload = await readJsonSafely(response);
+      } catch (e) {
+        console.error('Failed to parse error response:', e)
+        throw new Error(`Edge function error: ${response.status} ${response.statusText}`)
       }
+      
+      // Log the full error for debugging
+      const issuesArray = (payload as any)?.issues;
+      console.error('❌ Edge function error response:', {
+        status: response.status,
+        statusText: response.statusText,
+        functionName,
+        payload,
+        issues: issuesArray,
+        issuesExpanded: issuesArray ? JSON.stringify(issuesArray, null, 2) : undefined
+      });
+      
+      // Also log issues array separately for easier inspection
+      if (issuesArray && Array.isArray(issuesArray)) {
+        console.error('🔍 Validation Issues Details:', issuesArray);
+        issuesArray.forEach((issue: any, index: number) => {
+          console.error(`  Issue ${index + 1}:`, issue);
+          if (issue.path) console.error(`    Path:`, issue.path);
+          if (issue.message) console.error(`    Message:`, issue.message);
+          if (issue.code) console.error(`    Code:`, issue.code);
+        });
+      }
+      
+      if (isRecord(payload)) {
+        // Extract error message with details
+        let errorMsg = payload.error || payload.message || 'Unknown error'
+        
+        // If there are issues, format them clearly
+        if (payload.issues && Array.isArray(payload.issues)) {
+          const issuesDetails = payload.issues.map((issue: any, index: number) => {
+            if (typeof issue === 'string') {
+              return `Issue ${index + 1}: ${issue}`
+            }
+            if (issue && typeof issue === 'object') {
+              const path = issue.path ? (Array.isArray(issue.path) ? issue.path.join('.') : issue.path) : 'unknown'
+              const message = issue.message || issue.code || JSON.stringify(issue)
+              return `Issue ${index + 1} [${path}]: ${message}`
+            }
+            return `Issue ${index + 1}: ${JSON.stringify(issue)}`
+          }).join('\n')
+          
+          errorMsg = `${errorMsg}\n\nValidation Issues:\n${issuesDetails}`
+        }
+        
+        const details = payload.details 
+          ? `\n\nFull Details: ${JSON.stringify(payload.details, null, 2)}`
+          : ''
+        
+        throw new Error(`${errorMsg}${details}`)
+      }
+      
       if (typeof payload === 'string') {
-        throw new Error(payload);
+        throw new Error(payload)
       }
-      throw new Error(`Edge function error: ${response.status}`);
+      
+      throw new Error(`Edge function error: ${response.status} ${response.statusText}`)
     }
 
     return (await response.json()) as T;
@@ -163,11 +229,15 @@ export async function invokeEdgeFunctionBlob(
   }
 }
 
+
+/**
+ * Invoke an edge function with FormData (for file uploads)
+ */
 export async function invokeEdgeFunctionFormData<T>(
   functionName: string,
   formData: FormData,
-  headers?: Record<string, string>,
-  options?: { method?: string }
+  customHeaders?: Record<string, string>,
+  options?: { method?: string; path?: string }
 ): Promise<T> {
   if (!SUPABASE_CONFIGURED) {
     throw new Error('Supabase is not configured. Please check your .env file.');
@@ -175,13 +245,20 @@ export async function invokeEdgeFunctionFormData<T>(
   const { data: { session } } = await supabase.auth.getSession();
 
   try {
+    const headers: HeadersInit = {
+      'Authorization': `Bearer ${session?.access_token || supabaseAnonKey}`,
+      ...(customHeaders ?? {}),
+    };
+    
+    // Add path header for elevenlabs-proxy if provided
+    if (options?.path) {
+      headers['x-elevenlabs-path'] = options.path;
+    }
+
     const response = await fetch(getEdgeFunctionUrl(functionName), {
       method: options?.method || 'POST',
-      headers: {
-        'Authorization': `Bearer ${session?.access_token || supabaseAnonKey}`,
-        ...(headers ?? {}),
-      },
-      body: formData,
+      headers,
+      body: formData, // Don't set Content-Type - browser sets it with boundary
     });
 
     if (response.status === 402) {
@@ -201,7 +278,7 @@ export async function invokeEdgeFunctionFormData<T>(
       if (typeof payload === 'string') {
         throw new Error(payload);
       }
-      throw new Error(`Edge function error: ${response.status}`);
+      throw new Error(`Edge function error: ${response.status} ${response.statusText}`);
     }
 
     return (await response.json()) as T;

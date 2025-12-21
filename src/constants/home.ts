@@ -33,7 +33,8 @@ export type FeatureId =
   | 'mp3-converter'
   | 'video-compressor'
   | 'audio-balancer'
-  | 'speech-enhancer';
+  | 'speech-enhancer'
+  | 'video-ranking';
 
 export const FEATURE_BACKGROUND_IMAGES: Record<FeatureId, string> = {
   'text-story': '/Create Text Story.png',
@@ -51,6 +52,7 @@ export const FEATURE_BACKGROUND_IMAGES: Record<FeatureId, string> = {
   'video-compressor': '/Edit a Video.png',
   'audio-balancer': '/vocal-remover.jpg',
   'speech-enhancer': '/enhance-scripts-new-DdNbBHAJ.webp',
+  'video-ranking': '/video-ranking-new-DOzGDFPU.webp',
 };
 
 export const FEATURE_IMAGE_SCALE: Partial<Record<FeatureId, number>> = {
@@ -101,3 +103,26 @@ export const CREATE_OPTIONS: CreateOption[] = [
   { icon: SlidersHorizontal, labelKey: 'home.audioBalancer', view: 'audio-balancer', color: 'text-blue-300' },
   { icon: Mic2, labelKey: 'home.speechEnhancer', view: 'speech-enhancer', color: 'text-blue-300' },
 ];
+
+// Helper function to convert ViewType to FeatureId for FeatureCard
+export const viewTypeToFeatureId = (view: string): FeatureId | null => {
+  const validFeatureIds: FeatureId[] = [
+    'text-story',
+    'story-video',
+    'split-screen',
+    'auto-clipping',
+    'voice-clone',
+    'video-transcriber',
+    'streamer-blur',
+    'quick-subtitles',
+    'reddit-video',
+    'veo3-video',
+    'background-remover',
+    'mp3-converter',
+    'video-compressor',
+    'audio-balancer',
+    'speech-enhancer',
+    'video-ranking',
+  ];
+  return validFeatureIds.includes(view as FeatureId) ? (view as FeatureId) : null;
+};

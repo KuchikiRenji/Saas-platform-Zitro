@@ -20,7 +20,7 @@ export const NavItem = ({ icon: Icon, labelKey, isActive, onClick }: NavItemProp
       aria-current={isActive ? 'page' : undefined}
       type="button"
     >
-      <Icon size={22} className={styles.icon} strokeWidth={isActive ? 2.5 : 2} aria-hidden="true" />
+      <Icon size={26} className={styles.icon} strokeWidth={isActive ? 2.5 : 2.25} aria-hidden="true" />
       <span className={styles.label}>{t(labelKey)}</span>
     </button>
   );

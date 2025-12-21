@@ -30,7 +30,8 @@ import { ActionCard } from '../../common/molecules/ActionCard';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { CardSkeleton } from '../../common/atoms/Skeleton';
 import { getRecentProjects, ProjectItem } from '../library';
-import { QUICK_TOOLS, FULL_VIDEO_TOOLS } from '../../../constants/home';
+import { QUICK_TOOLS, FULL_VIDEO_TOOLS, viewTypeToFeatureId } from '../../../constants/home';
+import { UserMenu } from '../../common/UserMenu';
 
 const TOOLS_GRID_CLASS = 'grid grid-cols-3 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-4 lg:gap-5';
 const MAIN_FEATURES_GRID_CLASS =
@@ -328,7 +329,7 @@ export const MainGrid = ({ onNavigate }: MainGridProps) => {
   }
   return (
     <div className="flex flex-col gap-4 sm:gap-6 lg:gap-8">
-      <section className="animate-fade-in" aria-label="Page Title">
+      <section className="animate-fade-in flex items-center justify-between" aria-label="Page Header">
         <h1
           className="text-white tracking-tight"
           style={{
@@ -339,6 +340,9 @@ export const MainGrid = ({ onNavigate }: MainGridProps) => {
         >
           {t('home.title')}
         </h1>
+        <div className="flex-shrink-0">
+          <UserMenu onNavigate={onNavigate} />
+        </div>
       </section>
 
       {/* Top Section: Edit Video & Continue Project */}
@@ -404,16 +408,20 @@ export const MainGrid = ({ onNavigate }: MainGridProps) => {
           description={t('home.fullVideoDesc')}
         />
         <div className={MAIN_FEATURES_GRID_CLASS}>
-          {FULL_VIDEO_TOOLS.map((tool) => (
-            <FeatureCard
-              key={tool.view}
-              featureId={tool.view as any}
-              title={t(tool.labelKey)}
-              description={t(tool.descriptionKey || '')}
-              buttonText={t('common.tryNow')}
-              onClick={() => onNavigate?.(tool.view)}
-            />
-          ))}
+          {FULL_VIDEO_TOOLS.map((tool) => {
+            const featureId = viewTypeToFeatureId(tool.view);
+            if (!featureId) return null;
+            return (
+              <FeatureCard
+                key={tool.view}
+                featureId={featureId}
+                title={t(tool.labelKey)}
+                description={t(tool.descriptionKey || '')}
+                buttonText={t('common.tryNow')}
+                onClick={() => onNavigate?.(tool.view)}
+              />
+            );
+          })}
         </div>
       </section>
 

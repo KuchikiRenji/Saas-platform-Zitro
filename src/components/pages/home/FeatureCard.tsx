@@ -21,11 +21,11 @@ export const FeatureCard = ({
   const imageScale = FEATURE_IMAGE_SCALE[featureId] || 1;
   const imagePosition = FEATURE_IMAGE_POSITION[featureId] || 'center';
   const cardHeightClass =
-    featureId === 'text-story'
+    featureId === 'text-story' || featureId === 'video-ranking'
       ? 'h-[260px] xs:h-[280px] sm:h-[320px] lg:h-[340px]'
       : 'h-[240px] xs:h-[250px] sm:h-[270px] lg:h-[300px]';
   const imageHeightClass =
-    featureId === 'text-story'
+    featureId === 'text-story' || featureId === 'video-ranking'
       ? 'h-[180px] sm:h-[190px] lg:h-[210px]'
       : 'h-[160px] sm:h-[170px] lg:h-[190px]';
 

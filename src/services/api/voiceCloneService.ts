@@ -1,4 +1,4 @@
-import { API_KEYS, API_URLS } from '@/constants/apiKeys';
+import { invokeEdgeFunctionFormData } from '@/lib/supabase';
 
 export interface AddVoiceResponse {
   voice_id: string;
@@ -6,38 +6,44 @@ export interface AddVoiceResponse {
 
 export const voiceCloneService = {
   async addVoice(name: string, files: File[], description?: string): Promise<AddVoiceResponse> {
-    if (!API_KEYS.ELEVENLABS) {
-      throw new Error('ElevenLabs API key is missing');
-    }
+    console.log('📤 Starting voice cloning via edge function...', {
+      name,
+      fileCount: files.length,
+      hasDescription: !!description
+    });
 
     const formData = new FormData();
     formData.append('name', name);
     if (description) formData.append('description', description);
     
-    // ElevenLabs requires specific file handling. Assuming 'files' are Blob/File objects.
+    // ElevenLabs requires specific file handling. Append files to FormData.
     files.forEach((file) => {
       formData.append('files', file);
+      console.log('📎 Added file to FormData:', {
+        name: file.name,
+        type: file.type,
+        size: file.size
+      });
     });
 
     try {
-      const response = await fetch(`${API_URLS.ELEVENLABS}/voices/add`, {
-        method: 'POST',
-        headers: {
-          'xi-api-key': API_KEYS.ELEVENLABS,
-          // Do NOT set Content-Type header when using FormData, browser sets it with boundary
-        },
-        body: formData,
+      // Use edge function instead of direct API call for security and proper API key handling
+      const response = await invokeEdgeFunctionFormData<AddVoiceResponse>(
+        'elevenlabs-proxy',
+        formData,
+        undefined, // customHeaders
+        { path: '/voices/add' } // options
+      );
+
+      console.log('✅ Voice cloning successful:', {
+        voice_id: response.voice_id
       });
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail?.message || `Voice cloning failed: ${response.statusText}`);
-      }
-
-      return await response.json();
+      return response;
     } catch (error) {
-      console.error('Voice cloning error:', error);
-      throw error;
+      console.error('❌ Voice cloning error:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Voice cloning failed';
+      throw new Error(errorMessage);
     }
   },
 };
