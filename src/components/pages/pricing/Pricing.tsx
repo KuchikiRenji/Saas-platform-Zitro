@@ -54,37 +54,61 @@ export const Pricing = ({ onBack }: PricingProps) => {
   useEffect(() => {
     const fetchPlans = async () => {
       if (!SUPABASE_CONFIGURED) {
+        console.warn('⚠️ Supabase not configured - pricing plans cannot be loaded');
         setLoading(false);
+        setErrorMessage('Configuration error: Supabase is not configured');
         return;
       }
 
-      const { data, error } = await supabase
-        .from('subscription_plans')
-        .select('*')
-        .eq('is_active', true)
-        .order('price_monthly', { ascending: true });
-
-      if (error) {
-        setErrorMessage(t('common.error'));
+      // Add timeout to prevent infinite loading
+      const timeoutId = setTimeout(() => {
+        console.error('❌ Timeout: Failed to fetch pricing plans after 10 seconds');
         setLoading(false);
-        return;
-      }
+        setErrorMessage('Failed to load pricing plans. Please refresh the page.');
+      }, 10000); // 10 second timeout
 
-      if (data) {
-        const parsedPlans: SubscriptionPlan[] = data.map(item => ({
-          id: item.id,
-          name: item.name,
-          price_monthly: item.price_monthly !== null ? Number(item.price_monthly) : 0,
-          credits_monthly: item.credits_monthly,
-          features: typeof item.features === 'object' && item.features !== null ? item.features as SubscriptionPlan['features'] : null,
-        }));
-        setPlans(parsedPlans);
+      try {
+        console.log('📡 Fetching pricing plans from Supabase...');
+        
+        const { data, error } = await supabase
+          .from('subscription_plans')
+          .select('*')
+          .eq('is_active', true)
+          .order('price_monthly', { ascending: true });
+
+        clearTimeout(timeoutId);
+
+        if (error) {
+          console.error('❌ Error fetching pricing plans:', error);
+          setErrorMessage(error.message || t('common.error'));
+          setLoading(false);
+          return;
+        }
+
+        if (data) {
+          console.log('✅ Successfully fetched pricing plans:', data.length);
+          const parsedPlans: SubscriptionPlan[] = data.map(item => ({
+            id: item.id,
+            name: item.name,
+            price_monthly: item.price_monthly !== null ? Number(item.price_monthly) : 0,
+            credits_monthly: item.credits_monthly,
+            features: typeof item.features === 'object' && item.features !== null ? item.features as SubscriptionPlan['features'] : null,
+          }));
+          setPlans(parsedPlans);
+        } else {
+          console.warn('⚠️ No pricing plans data returned');
+        }
+        setLoading(false);
+      } catch (err) {
+        clearTimeout(timeoutId);
+        console.error('❌ Exception fetching pricing plans:', err);
+        setErrorMessage(err instanceof Error ? err.message : t('common.error'));
+        setLoading(false);
       }
-      setLoading(false);
     };
 
     fetchPlans();
-  }, []);
+  }, [t]);
 
   const handleSubscribe = async (planId: string) => {
     if (!user) {
