@@ -920,6 +920,33 @@
   width: 75%;
 }
 
+.emptyState {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 1rem;
+  text-align: center;
+}
+
+.emptyStateText {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 640px) {
+  .emptyStateText {
+    font-size: 1rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .emptyStateText {
+    font-size: 1.125rem;
+  }
+}
+
 @keyframes fadeIn {
   from {
     opacity: 0;

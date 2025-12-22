@@ -374,6 +374,9 @@
   flex-direction: column;
   align-items: center;
   padding: 3rem 0.75rem;
+  min-height: 200px;
+  position: relative;
+  z-index: 1;
 }
 
 @media (min-width: 375px) {
@@ -1106,6 +1109,14 @@
 .featureCheckmarkOutline svg {
   width: 12px;
   height: 12px;
+}
+
+.featureCheckmarkEmpty {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--white-alpha-20);
+  border-radius: var(--border-radius-full);
+  background: transparent;
 }
 
 .featureText {
@@ -2452,8 +2463,9 @@
 .statisticsGrid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 1.5rem;
+  gap: 1rem;
   margin-bottom: 2.5rem;
+  width: 100%;
 }
 
 @media (min-width: 640px) {
@@ -2473,22 +2485,27 @@
 .statisticsCard {
   background: var(--color-brand-primary);
   border-radius: var(--border-radius-xl);
-  padding: 1.5rem;
+  padding: 1rem 1.25rem;
   position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  flex-direction: row;
+  align-items: center;
+  gap: 1rem;
+  min-height: auto;
 }
 
 @media (min-width: 768px) {
   .statisticsCard {
     padding: 2rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
   }
 }
 
 .statisticsIcon {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2rem;
+  height: 2rem;
   border-radius: var(--border-radius-full);
   background: color-mix(in srgb, var(--color-white) 20%, transparent);
   display: flex;
@@ -2498,12 +2515,20 @@
   flex-shrink: 0;
 }
 
+@media (min-width: 768px) {
+  .statisticsIcon {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+}
+
 .statisticsValue {
-  font-size: 2.5rem;
+  font-size: 1.75rem;
   font-weight: 800;
   color: var(--color-white);
   line-height: 1;
   font-family: var(--type-family-display);
+  flex: 0 0 auto;
 }
 
 @media (min-width: 768px) {
@@ -2513,14 +2538,17 @@
 }
 
 .statisticsLabel {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   color: var(--white-alpha-90);
   line-height: 1.4;
+  flex: 1;
+  text-align: left;
 }
 
 @media (min-width: 768px) {
   .statisticsLabel {
     font-size: 1rem;
+    text-align: left;
   }
 }
 

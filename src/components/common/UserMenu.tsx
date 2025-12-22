@@ -48,10 +48,10 @@ export const UserMenu = ({ onNavigate }: UserMenuProps) => {
     .slice(0, 2);
 
   return (
-    <div className="relative" ref={menuRef}>
+    <div className="relative z-[9998]" ref={menuRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/40 border border-white/[0.06] hover:border-white/[0.12] hover:bg-zinc-900/60 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-brand-primary-rgb))]/50 focus:ring-offset-2 focus:ring-offset-zinc-950"
+        className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/40 border border-white/[0.06] hover:border-white/[0.12] hover:bg-zinc-900/60 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-brand-primary-rgb))]/50 focus:ring-offset-2 focus:ring-offset-zinc-950 relative z-[10000]"
         aria-label={t('auth.userMenu')}
         aria-expanded={isOpen}
         aria-haspopup="true"
@@ -80,7 +80,7 @@ export const UserMenu = ({ onNavigate }: UserMenuProps) => {
 
       {isOpen && (
         <div
-          className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-zinc-900/95 backdrop-blur-lg border border-white/[0.06] shadow-xl z-50 animate-in fade-in slide-in-from-top-2 duration-200"
+          className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-zinc-900/95 backdrop-blur-lg border border-white/[0.06] shadow-xl z-[9998] animate-in fade-in slide-in-from-top-2 duration-200"
           role="menu"
           aria-orientation="vertical"
         >

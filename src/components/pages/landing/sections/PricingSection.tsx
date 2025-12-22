@@ -44,47 +44,82 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let isMounted = true;
+    const timeoutId = setTimeout(() => {
+      if (isMounted) {
+        console.warn('Pricing plans fetch timeout - showing empty state');
+        setLoading(false);
+      }
+    }, 10000); // 10 second timeout
+
     const fetchPlans = async () => {
-      if (!SUPABASE_CONFIGURED) {
+      try {
+        if (!SUPABASE_CONFIGURED) {
+          console.log('Supabase not configured - showing pricing section without plans');
+          if (isMounted) {
+            setLoading(false);
+          }
+          return;
+        }
+
+        const { data, error } = await supabase
+          .from('subscription_plans')
+          .select('*')
+          .eq('is_active', true)
+          .order('price_monthly', { ascending: true });
+
+        if (!isMounted) return;
+
+        if (error) {
+          console.error('Error fetching plans:', error);
+          setLoading(false);
+          return;
+        }
+
+        if (data) {
+          console.log('Fetched plans:', data);
+          const parsedPlans: SubscriptionPlan[] = data.map(item => ({
+            id: item.id,
+            name: item.name,
+            price_monthly: item.price_monthly !== null ? Number(item.price_monthly) : 0,
+            credits_monthly: item.credits_monthly,
+            features: typeof item.features === 'object' && item.features !== null ? item.features as SubscriptionPlan['features'] : null,
+          }));
+          setPlans(parsedPlans);
+        }
         setLoading(false);
-        return;
+      } catch (err) {
+        console.error('Unexpected error fetching plans:', err);
+        if (isMounted) {
+          setLoading(false);
+        }
+      } finally {
+        clearTimeout(timeoutId);
       }
-
-      const { data, error } = await supabase
-        .from('subscription_plans')
-        .select('*')
-        .eq('is_active', true)
-        .order('price_monthly', { ascending: true });
-
-      if (error) {
-        console.error('Error fetching plans:', error);
-        setLoading(false);
-        return;
-      }
-
-      if (data) {
-        console.log('Fetched plans:', data);
-        const parsedPlans: SubscriptionPlan[] = data.map(item => ({
-          id: item.id,
-          name: item.name,
-          price_monthly: item.price_monthly !== null ? Number(item.price_monthly) : 0,
-          credits_monthly: item.credits_monthly,
-          features: typeof item.features === 'object' && item.features !== null ? item.features as SubscriptionPlan['features'] : null,
-        }));
-        setPlans(parsedPlans);
-      }
-      setLoading(false);
     };
 
     fetchPlans();
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timeoutId);
+    };
   }, []);
 
+  // Always show the section structure, even when loading
+  // This ensures the section is visible and doesn't cause layout shifts
   if (loading) {
     return (
-      <section id="pricing" className={styles.section}>
+      <section id="pricing" className={styles.section} style={{ display: 'block', visibility: 'visible' }}>
         <div className={styles.container}>
-          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '400px' }}>
-            <Loader2 className="animate-spin" size={32} />
+          <h2 className={styles.sectionTitle}>
+            <span className={styles.sectionTitleWhite}>{t('landing.pricing.startWith')}</span>
+            <br />
+            <span className={styles.sectionTitleGradient}>{t('landing.pricing.today')}</span>
+          </h2>
+          <p className={styles.sectionSubtitle}>{t('landing.pricing.cancelAnytime')}</p>
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '400px', padding: '2rem 0' }}>
+            <Loader2 className="animate-spin" size={32} style={{ color: 'var(--color-brand-primary, #3b82f6)' }} />
           </div>
         </div>
       </section>
@@ -92,10 +127,10 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
   }
 
   const sortedPlans = [...plans].sort((a, b) => (a.price_monthly ?? 0) - (b.price_monthly ?? 0));
-  const popularPlanIndex = Math.floor(sortedPlans.length / 2);
+  const popularPlanIndex = sortedPlans.length > 0 ? Math.floor(sortedPlans.length / 2) : 0;
 
   return (
-    <section id="pricing" className={styles.section}>
+    <section id="pricing" className={styles.section} style={{ display: 'block', visibility: 'visible' }}>
       <div className={styles.container}>
         <h2 className={styles.sectionTitle}>
           <span className={styles.sectionTitleWhite}>{t('landing.pricing.startWith')}</span>
@@ -103,7 +138,8 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
           <span className={styles.sectionTitleGradient}>{t('landing.pricing.today')}</span>
         </h2>
         <p className={styles.sectionSubtitle}>{t('landing.pricing.cancelAnytime')}</p>
-        <div className={styles.toggleContainer}>
+        {sortedPlans.length > 0 && (
+          <div className={styles.toggleContainer}>
           <button 
             onClick={() => setIsAnnual(false)} 
             className={`${styles.toggleButton} ${!isAnnual ? styles.toggleButtonActive : styles.toggleButtonInactive}`}
@@ -124,81 +160,88 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
             <span className={styles.discountBadge} aria-label={t('pricing.save')}>{t('pricing.save')}</span>
           </button>
         </div>
+        )}
         <div className={styles.pricingGrid} role="list">
-          {sortedPlans.map((plan, index) => {
-            const planId = getPlanId(plan.name);
-            const icon = getPlanIcon(plan.name);
-            const isPopular = index === popularPlanIndex;
-            // Convert from cents to dollars
-            const monthlyPriceInCents = plan.price_monthly ?? 0;
-            const monthlyPrice = monthlyPriceInCents / 100;
-            const monthlyEquivalent = monthlyPrice * 0.5;
-            const yearlyTotal = monthlyPrice * 12 * 0.5;
-            const displayPrice = isAnnual ? monthlyEquivalent : monthlyPrice;
-            const features = plan.features || {};
+          {sortedPlans.length === 0 ? (
+            <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '2rem', color: 'var(--color-text-secondary, rgba(255, 255, 255, 0.6))' }}>
+              <p>{t('pricing.noPlansAvailable') || 'Pricing plans are currently unavailable. Please try again later.'}</p>
+            </div>
+          ) : (
+            sortedPlans.map((plan, index) => {
+              const planId = getPlanId(plan.name);
+              const icon = getPlanIcon(plan.name);
+              const isPopular = index === popularPlanIndex;
+              // Convert from cents to dollars
+              const monthlyPriceInCents = plan.price_monthly ?? 0;
+              const monthlyPrice = monthlyPriceInCents / 100;
+              const monthlyEquivalent = monthlyPrice * 0.5;
+              const yearlyTotal = monthlyPrice * 12 * 0.5;
+              const displayPrice = isAnnual ? monthlyEquivalent : monthlyPrice;
+              const features = plan.features || {};
 
-            return (
-              <article key={plan.id} className={`${styles.pricingCard} ${isPopular ? styles.pricingCardPopular : ''}`} role="listitem">
-                {isPopular && (
-                  <div className={styles.popularBadge} aria-label={t('landing.pricing.mostPopular')}>
-                    <Sparkles size={14} aria-hidden="true" />
-                    {t('landing.pricing.mostPopular')}
-                  </div>
-                )}
-                <div className={`${styles.pricingIcon} ${isPopular ? styles.pricingIconPopular : styles.pricingIconDefault}`} aria-hidden="true">
-                  {icon === 'user' && <User size={24} className={styles.iconOrange} />}
-                  {icon === 'star' && <Star size={24} className={styles.iconBlue} />}
-                  {icon === 'crown' && <Crown size={24} className={styles.iconPink} />}
-                </div>
-                <h3 className={styles.pricingPlanName}>
-                  {t(`landing.pricing.names.${planId}`)}
-                  {isAnnual && plan.price_monthly !== 0 && (
-                    <span className={styles.cardDiscountBadge}>{t('pricing.save')}</span>
-                  )}
-                </h3>
-                <div className={styles.priceContainer}>
-                  <div className={styles.pricingPrice}>
-                    <span className={styles.priceAmount} aria-label={`CA$${displayPrice.toFixed(2)} per ${isAnnual ? t('pricing.perMonthEquivalent') : t('landing.pricing.period.month')}`}>
-                      CA${displayPrice.toFixed(2)}
-                    </span>
-                    <span className={styles.pricePeriod}>
-                      /{t('landing.pricing.period.month')}
-                    </span>
-                  </div>
-                  {isAnnual && plan.price_monthly !== 0 && (
-                    <div className={styles.billedAnnually}>
-                      {t('pricing.billedAnnually', { amount: `CA$${yearlyTotal.toFixed(2)}` })}
+              return (
+                <article key={plan.id} className={`${styles.pricingCard} ${isPopular ? styles.pricingCardPopular : ''}`} role="listitem">
+                  {isPopular && (
+                    <div className={styles.popularBadge} aria-label={t('landing.pricing.mostPopular')}>
+                      <Sparkles size={14} aria-hidden="true" />
+                      {t('landing.pricing.mostPopular')}
                     </div>
                   )}
-                </div>
-                <p className={styles.planDescription}>{t(`pricing.plans.${planId}.description`)}</p>
-                <ul className={styles.featuresList} role="list">
-                  {[
-                    { key: 'aiVideos', count: features.aiVideos },
-                    { key: 'exportMinutes', count: features.exportMinutes },
-                    { key: 'voiceMinutes', count: features.voiceMinutes },
-                    { key: 'aiImages', count: features.aiImages },
-                  ].filter(f => f.count !== undefined).map((feature) => (
-                    <li key={feature.key} className={styles.featureItem} role="listitem">
-                      <div className={`${styles.featureIcon} ${isPopular ? styles.featureIconPopular : styles.featureIconDefault}`} aria-hidden="true">
-                        <div className={`${styles.featureDot} ${isPopular ? styles.featureDotPopular : styles.featureDotDefault}`} />
+                  <div className={`${styles.pricingIcon} ${isPopular ? styles.pricingIconPopular : styles.pricingIconDefault}`} aria-hidden="true">
+                    {icon === 'user' && <User size={24} className={styles.iconOrange} />}
+                    {icon === 'star' && <Star size={24} className={styles.iconBlue} />}
+                    {icon === 'crown' && <Crown size={24} className={styles.iconPink} />}
+                  </div>
+                  <h3 className={styles.pricingPlanName}>
+                    {t(`landing.pricing.names.${planId}`)}
+                    {isAnnual && plan.price_monthly !== 0 && (
+                      <span className={styles.cardDiscountBadge}>{t('pricing.save')}</span>
+                    )}
+                  </h3>
+                  <div className={styles.priceContainer}>
+                    <div className={styles.pricingPrice}>
+                      <span className={styles.priceAmount} aria-label={`CA$${displayPrice.toFixed(2)} per ${isAnnual ? t('pricing.perMonthEquivalent') : t('landing.pricing.period.month')}`}>
+                        CA${displayPrice.toFixed(2)}
+                      </span>
+                      <span className={styles.pricePeriod}>
+                        /{t('landing.pricing.period.month')}
+                      </span>
+                    </div>
+                    {isAnnual && plan.price_monthly !== 0 && (
+                      <div className={styles.billedAnnually}>
+                        {t('pricing.billedAnnually', { amount: `CA$${yearlyTotal.toFixed(2)}` })}
                       </div>
-                      <span className={styles.featureText}>{t(`landing.pricing.features.${feature.key}`, { count: feature.count })}</span>
-                    </li>
-                  ))}
-                </ul>
-                <button 
-                  onClick={() => onNavigate('signup')} 
-                  className={`${styles.pricingButton} ${isPopular ? styles.pricingButtonPopular : styles.pricingButtonDefault}`}
-                  aria-label={`${t('landing.pricing.getStarted')} - ${t(`landing.pricing.names.${planId}`)}`}
-                  type="button"
-                >
-                  {t('landing.pricing.getStarted')}
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-              </article>
-            );
-          })}
+                    )}
+                  </div>
+                  <p className={styles.planDescription}>{t(`pricing.plans.${planId}.description`)}</p>
+                  <ul className={styles.featuresList} role="list">
+                    {[
+                      { key: 'aiVideos', count: features.aiVideos },
+                      { key: 'exportMinutes', count: features.exportMinutes },
+                      { key: 'voiceMinutes', count: features.voiceMinutes },
+                      { key: 'aiImages', count: features.aiImages },
+                    ].filter(f => f.count !== undefined).map((feature) => (
+                      <li key={feature.key} className={styles.featureItem} role="listitem">
+                        <div className={`${styles.featureIcon} ${isPopular ? styles.featureIconPopular : styles.featureIconDefault}`} aria-hidden="true">
+                          <div className={`${styles.featureDot} ${isPopular ? styles.featureDotPopular : styles.featureDotDefault}`} />
+                        </div>
+                        <span className={styles.featureText}>{t(`landing.pricing.features.${feature.key}`, { count: feature.count })}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <button 
+                    onClick={() => onNavigate('signup')} 
+                    className={`${styles.pricingButton} ${isPopular ? styles.pricingButtonPopular : styles.pricingButtonDefault}`}
+                    aria-label={`${t('landing.pricing.getStarted')} - ${t(`landing.pricing.names.${planId}`)}`}
+                    type="button"
+                  >
+                    {t('landing.pricing.getStarted')}
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </article>
+              );
+            })
+          )}
         </div>
         <FeaturesComparisonSection />
       </div>
