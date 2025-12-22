@@ -292,7 +292,21 @@ const App = () => {
     handleNavigate('home');
   }, [handleNavigate]);
   const handleAuthSuccess = useCallback(() => {
-    handleNavigate('home');
+    // Check if user came from paywall redirect
+    if (isBrowser) {
+      const searchParams = new URLSearchParams(window.location.search);
+      const isPaywallReason = searchParams.get('reason') === 'paywall';
+      
+      if (isPaywallReason) {
+        // Redirect to pricing page after login from paywall
+        handleNavigate('pricing');
+      } else {
+        // Normal login flow - go to home
+        handleNavigate('home');
+      }
+    } else {
+      handleNavigate('home');
+    }
   }, [handleNavigate]);
   const renderContent = () => {
     return (

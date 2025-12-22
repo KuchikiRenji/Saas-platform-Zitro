@@ -4,6 +4,7 @@ import { useTranslation } from '../../../hooks/useTranslation';
 import { useSubscription } from '../../../hooks/useSubscription';
 import { useAuth } from '../../../hooks/useAuth';
 import { supabase, SUPABASE_CONFIGURED, invokeEdgeFunction } from '../../../lib/supabase';
+import { FeaturesComparisonSection } from '../landing/sections/FeaturesComparisonSection';
 import styles from './Pricing.module.css';
 
 interface SubscriptionPlan {
@@ -190,100 +191,108 @@ export const Pricing = ({ onBack }: PricingProps) => {
       </div>
 
       <div className={styles.plansGrid}>
-        {sortedPlans.map((plan, index) => {
-          const planId = getPlanId(plan.name);
-          const icon = getPlanIcon(plan.name);
-          const isPopular = index === popularPlanIndex;
-          const isCurrent = plan.id === currentPlanId;
-          // Convert from cents to dollars
-          const monthlyPriceInCents = plan.price_monthly ?? 0;
-          const monthlyPrice = monthlyPriceInCents / 100;
-          const monthlyEquivalent = monthlyPrice * 0.5;
-          const yearlyTotal = monthlyPrice * 12 * 0.5;
-          const displayPrice = isAnnual ? monthlyEquivalent : monthlyPrice;
-          const features = plan.features || {};
-          const isProcessing = processingPlanId === plan.id;
+        {sortedPlans.length === 0 ? (
+          <div className={styles.emptyState}>
+            <p className={styles.emptyStateText}>{t('pricing.noPlansAvailable') || 'Pricing plans are currently unavailable. Please try again later.'}</p>
+          </div>
+        ) : (
+          sortedPlans.map((plan, index) => {
+            const planId = getPlanId(plan.name);
+            const icon = getPlanIcon(plan.name);
+            const isPopular = index === popularPlanIndex;
+            const isCurrent = plan.id === currentPlanId;
+            // Convert from cents to dollars
+            const monthlyPriceInCents = plan.price_monthly ?? 0;
+            const monthlyPrice = monthlyPriceInCents / 100;
+            const monthlyEquivalent = monthlyPrice * 0.5;
+            const yearlyTotal = monthlyPrice * 12 * 0.5;
+            const displayPrice = isAnnual ? monthlyEquivalent : monthlyPrice;
+            const features = plan.features || {};
+            const isProcessing = processingPlanId === plan.id;
 
-          return (
-            <div key={plan.id} className={styles.planCard}>
-              {isPopular && (
-                <div className={styles.popularBadge}>
-                  <Sparkles size={14} />
-                  {t('landing.pricing.mostPopular')}
-                </div>
-              )}
-              <div className={`${styles.planCardBackground} ${isPopular ? styles.planCardBackgroundPopular : ''}`}>
-                <div className={`${styles.planCardGlow} ${styles.planCardGlowTop} ${isPopular ? styles.planCardGlowPopular : ''}`} />
-                <div className={`${styles.planCardGlow} ${styles.planCardGlowBottom} ${isPopular ? styles.planCardGlowPopular : ''}`} />
-              </div>
-
-              <div className={styles.planCardContent}>
-                <div className={`${styles.planIcon} ${isPopular ? styles.planIconPopular : styles.planIconDefault}`}>
-                  {icon === 'user' && <User size={20} style={{ color: 'var(--color-brand-primary)' }} />}
-                  {icon === 'star' && <Star size={20} style={{ color: 'var(--color-brand-primary)' }} />}
-                  {icon === 'crown' && <Crown size={20} style={{ color: 'var(--color-brand-primary)' }} />}
-                </div>
-
-                <h3 className={styles.planName}>
-                  {t(`landing.pricing.names.${planId}`)}
-                  {isAnnual && monthlyPrice !== 0 && (
-                    <span className={styles.cardDiscountBadge}>{t('pricing.save')}</span>
-                  )}
-                </h3>
-
-                <div className={styles.priceContainer}>
-                  <div className={styles.priceRow}>
-                    <span className={styles.priceAmount}>CA${displayPrice.toFixed(2)}</span>
-                    <span className={styles.pricePeriod}>/{t('landing.pricing.period.month')}</span>
+            return (
+              <div key={plan.id} className={styles.planCard}>
+                {isPopular && (
+                  <div className={styles.popularBadge}>
+                    <Sparkles size={14} />
+                    {t('landing.pricing.mostPopular')}
                   </div>
-                  {isAnnual && monthlyPrice !== 0 && (
-                    <div className={styles.billedAnnually}>
-                      {t('pricing.billedAnnually', { amount: `CA$${yearlyTotal.toFixed(2)}` })}
-                    </div>
-                  )}
+                )}
+                <div className={`${styles.planCardBackground} ${isPopular ? styles.planCardBackgroundPopular : ''}`}>
+                  <div className={`${styles.planCardGlow} ${styles.planCardGlowTop} ${isPopular ? styles.planCardGlowPopular : ''}`} />
+                  <div className={`${styles.planCardGlow} ${styles.planCardGlowBottom} ${isPopular ? styles.planCardGlowPopular : ''}`} />
                 </div>
 
-                <p className={styles.planDescription}>
-                  {t(`pricing.plans.${planId}.description`)}
-                </p>
+                <div className={styles.planCardContent}>
+                  <div className={`${styles.planIcon} ${isPopular ? styles.planIconPopular : styles.planIconDefault}`}>
+                    {icon === 'user' && <User size={20} style={{ color: 'var(--color-brand-primary)' }} />}
+                    {icon === 'star' && <Star size={20} style={{ color: 'var(--color-brand-primary)' }} />}
+                    {icon === 'crown' && <Crown size={20} style={{ color: 'var(--color-brand-primary)' }} />}
+                  </div>
 
-                <ul className={styles.featuresList}>
-                  {[
-                    { key: 'aiVideos', count: features.aiVideos },
-                    { key: 'exportMinutes', count: features.exportMinutes },
-                    { key: 'voiceMinutes', count: features.voiceMinutes },
-                    { key: 'aiImages', count: features.aiImages },
-                  ].filter(f => f.count !== undefined).map((feature) => (
-                    <li key={feature.key} className={styles.featureItem}>
-                      <div className={`${styles.featureIcon} ${isPopular ? styles.featureIconPopular : styles.featureIconDefault}`}>
-                        <div className={`${styles.featureDot} ${isPopular ? styles.featureDotPopular : styles.featureDotDefault}`} />
+                  <h3 className={styles.planName}>
+                    {t(`landing.pricing.names.${planId}`)}
+                    {isAnnual && monthlyPrice !== 0 && (
+                      <span className={styles.cardDiscountBadge}>{t('pricing.save')}</span>
+                    )}
+                  </h3>
+
+                  <div className={styles.priceContainer}>
+                    <div className={styles.priceRow}>
+                      <span className={styles.priceAmount}>CA${displayPrice.toFixed(2)}</span>
+                      <span className={styles.pricePeriod}>/{t('landing.pricing.period.month')}</span>
+                    </div>
+                    {isAnnual && monthlyPrice !== 0 && (
+                      <div className={styles.billedAnnually}>
+                        {t('pricing.billedAnnually', { amount: `CA$${yearlyTotal.toFixed(2)}` })}
                       </div>
-                      <span className={styles.featureText}>{t(`landing.pricing.features.${feature.key}`, { count: feature.count })}</span>
-                    </li>
-                  ))}
-                </ul>
+                    )}
+                  </div>
 
-                <button
-                  className={`${styles.planButton} ${isCurrent ? styles.planButtonCurrent : ''}`}
-                  onClick={() => handleSubscribe(plan.id)}
-                  disabled={isProcessing || isCurrent}
-                >
-                  {isProcessing ? (
-                    <Loader2 className="animate-spin" size={14} />
-                  ) : (
-                    <>
-                      <span className={styles.buttonText}>
-                        {isCurrent ? t('pricing.viewCurrent') : t('pricing.getStarted')}
-                      </span>
-                      {!isCurrent && <ChevronRight className={styles.buttonIcon} />}
-                    </>
-                  )}
-                </button>
+                  <p className={styles.planDescription}>
+                    {t(`pricing.plans.${planId}.description`)}
+                  </p>
+
+                  <ul className={styles.featuresList}>
+                    {[
+                      { key: 'aiVideos', count: features.aiVideos },
+                      { key: 'exportMinutes', count: features.exportMinutes },
+                      { key: 'voiceMinutes', count: features.voiceMinutes },
+                      { key: 'aiImages', count: features.aiImages },
+                    ].filter(f => f.count !== undefined).map((feature) => (
+                      <li key={feature.key} className={styles.featureItem}>
+                        <div className={`${styles.featureIcon} ${isPopular ? styles.featureIconPopular : styles.featureIconDefault}`}>
+                          <div className={`${styles.featureDot} ${isPopular ? styles.featureDotPopular : styles.featureDotDefault}`} />
+                        </div>
+                        <span className={styles.featureText}>{t(`landing.pricing.features.${feature.key}`, { count: feature.count })}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <button
+                    className={`${styles.planButton} ${isCurrent ? styles.planButtonCurrent : ''}`}
+                    onClick={() => handleSubscribe(plan.id)}
+                    disabled={isProcessing || isCurrent}
+                  >
+                    {isProcessing ? (
+                      <Loader2 className="animate-spin" size={14} />
+                    ) : (
+                      <>
+                        <span className={styles.buttonText}>
+                          {isCurrent ? t('pricing.viewCurrent') : t('pricing.getStarted')}
+                        </span>
+                        {!isCurrent && <ChevronRight className={styles.buttonIcon} />}
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
+
+      <FeaturesComparisonSection />
     </div>
   );
 };

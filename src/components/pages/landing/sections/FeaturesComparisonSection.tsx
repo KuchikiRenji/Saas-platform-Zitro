@@ -6,22 +6,22 @@ export const FeaturesComparisonSection = () => {
   const { t } = useTranslation();
 
   const workflowsFeatures = [
-    { key: 'workflowCredits', beginner: 'beginner', pro: 'pro', premium: 'premium' },
-    { key: 'fakeTextsVideo', beginner: true, pro: true, premium: true },
-    { key: 'redditVideo', beginner: true, pro: true, premium: true },
-    { key: 'splitScreenVideo', beginner: true, pro: true, premium: true },
-    { key: 'streamerBlurVideo', beginner: true, pro: true, premium: true },
-    { key: 'quickSubtitlesVideo', beginner: true, pro: true, premium: true },
+    { key: 'workflowCredits', beginner: '40', pro: '120', premium: '180' },
+    { key: 'fakeTextsVideo', beginner: false, pro: true, premium: false },
+    { key: 'redditVideo', beginner: false, pro: true, premium: false },
+    { key: 'splitScreenVideo', beginner: false, pro: true, premium: false },
+    { key: 'streamerBlurVideo', beginner: false, pro: true, premium: false },
+    { key: 'quickSubtitlesVideo', beginner: false, pro: true, premium: false },
   ];
 
   const toolsFeatures = [
-    { key: 'aiVoiceovers', beginner: 'beginner', pro: 'pro', premium: 'premium' },
-    { key: 'aiImages', beginner: 'beginner', pro: 'pro', premium: 'premium' },
+    { key: 'aiVoiceovers', beginner: '30', pro: '120', premium: '180' },
+    { key: 'aiImages', beginner: '100', pro: '300', premium: '500' },
     { key: 'veo3Credits', beginner: 'requiresTopup', pro: 'requiresTopup', premium: 'requiresTopup' },
-    { key: 'vocalInstrumentalRemover', beginner: true, pro: true, premium: true },
-    { key: 'aiBrainstorm', beginner: true, pro: true, premium: true },
-    { key: 'youtubeDownloader', beginner: true, pro: true, premium: true },
-    { key: 'tiktokDownloader', beginner: true, pro: true, premium: true },
+    { key: 'vocalInstrumentalRemover', beginner: false, pro: true, premium: false },
+    { key: 'aiBrainstorm', beginner: false, pro: true, premium: false },
+    { key: 'youtubeDownloader', beginner: false, pro: true, premium: false },
+    { key: 'tiktokDownloader', beginner: false, pro: true, premium: false },
   ];
 
   const renderFeatureValue = (feature: typeof workflowsFeatures[0] | typeof toolsFeatures[0], plan: 'beginner' | 'pro' | 'premium') => {
@@ -43,11 +43,37 @@ export const FeaturesComparisonSection = () => {
       );
     }
     
+    if (value === false) {
+      // Show empty circle outline for not included
+      return (
+        <div className={styles.featureCheckmark}>
+          <div className={styles.featureCheckmarkEmpty} />
+        </div>
+      );
+    }
+    
     if (typeof value === 'string') {
       if (value === 'requiresTopup') {
-        return <span className={styles.featureText}>{t('landing.features.requiresTopup')}</span>;
+        const topupText = t('landing.features.requiresTopup');
+        return <span className={styles.featureText}>{topupText !== 'landing.features.requiresTopup' ? topupText : 'Requires topup purchase'}</span>;
       }
-      return <span className={styles.featureText}>{t(`landing.features.${feature.key}.${plan}`)}</span>;
+      // For numeric values like '40', '120', '180', '30', '100', '300', '500'
+      // Check if it's a number string and format accordingly
+      const numValue = parseInt(value, 10);
+      if (!isNaN(numValue)) {
+        // Format based on feature type
+        if (feature.key === 'workflowCredits') {
+          return <span className={styles.featureText}>{value} credits</span>;
+        } else if (feature.key === 'aiVoiceovers') {
+          return <span className={styles.featureText}>{value} minutes</span>;
+        } else if (feature.key === 'aiImages') {
+          return <span className={styles.featureText}>{value} credits</span>;
+        }
+        return <span className={styles.featureText}>{value}</span>;
+      }
+      // Try to get translation, but fallback to value if translation returns the key
+      const translated = t(`landing.features.${feature.key}.${plan}`);
+      return <span className={styles.featureText}>{translated !== `landing.features.${feature.key}.${plan}` ? translated : value}</span>;
     }
     
     return null;
