@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import type { User, Session, AuthError } from '@supabase/supabase-js';
+import { APP_URL } from '../constants/apiKeys';
 
 interface UserProfile {
   id: string;
@@ -177,7 +178,7 @@ export function useAuth() {
         type: 'signup',
         email,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo: `${APP_URL}/auth/callback`,
         },
       });
 
@@ -216,7 +217,7 @@ export function useAuth() {
         password,
         options: {
           data: metadata,
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo: `${APP_URL}/auth/callback`,
         },
       });
 
@@ -305,7 +306,7 @@ export function useAuth() {
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider,
       options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
+        redirectTo: `${APP_URL}/auth/callback`,
       },
     });
 
@@ -345,7 +346,7 @@ export function useAuth() {
     
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth/callback`,
+        redirectTo: `${APP_URL}/auth/callback`,
       });
 
       if (error) {

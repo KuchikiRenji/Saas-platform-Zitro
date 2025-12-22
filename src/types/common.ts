@@ -16,6 +16,7 @@ export type ViewType =
   | 'signup'
   | 'forgot-password'
   | 'reset-password'
+  | 'auth-callback'
   | 'home'
   | 'library'
   | 'profile'

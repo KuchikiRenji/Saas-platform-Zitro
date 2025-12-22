@@ -21,6 +21,7 @@ import {
   MobileBottomNav,
   PaywallModal
 } from './components';
+import { AuthCallback } from './components/pages/auth/AuthCallback';
 import { PageContainer } from './components/common/layout';
 import { DESIGN_TOKENS, CREATE_OPTIONS, CSS_CUSTOM_PROPERTIES } from './constants';
 import { BottomSheet } from './components/shared/BottomSheet';
@@ -34,6 +35,7 @@ const PUBLIC_VIEWS: ViewType[] = [
   'signup',
   'forgot-password',
   'reset-password',
+  'auth-callback',
   'pricing',
   'services',
   'home',
@@ -369,6 +371,9 @@ const App = () => {
           onNavigateToLogin={() => handleNavigate('login')}
         />
       );
+    }
+    if (currentView === 'auth-callback') {
+      return <AuthCallback />;
     }
     if (currentView === 'pricing' && !user) {
       return (

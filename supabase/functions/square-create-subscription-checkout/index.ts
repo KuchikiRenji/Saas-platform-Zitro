@@ -23,15 +23,27 @@ serve(async (req) => {
   )
 
   try {
+    console.log('📥 Request received:', { method: req.method, origin: req.headers.get('origin') })
+    
     const authHeader = req.headers.get('Authorization')
-    if (!authHeader) throw new Error('Missing Authorization header')
+    if (!authHeader) {
+      console.error('❌ Missing Authorization header')
+      throw new Error('Missing Authorization header')
+    }
 
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: authError } = await supabase.auth.getUser(token)
     
-    if (authError || !user) throw new Error('Unauthorized')
+    if (authError || !user) {
+      console.error('❌ Auth error:', authError)
+      throw new Error('Unauthorized')
+    }
+
+    console.log('✅ User authenticated:', user.id)
 
     const body = await req.json()
+    console.log('📄 Request body:', { plan_id: body.plan_id, interval: body.interval })
+    
     const { plan_id, interval } = requestSchema.parse(body)
 
     const { data: plan, error: planError } = await supabase
@@ -41,30 +53,53 @@ serve(async (req) => {
       .eq('is_active', true)
       .single()
 
-    if (planError || !plan) throw new Error('Subscription plan not found')
+    if (planError || !plan) {
+      console.error('❌ Plan not found:', planError)
+      throw new Error('Subscription plan not found')
+    }
+
+    console.log('✅ Plan found:', plan.name)
 
     const squarePlanId = interval === 'annual' 
       ? plan.square_plan_id_annual 
       : plan.square_plan_id_monthly
 
     if (!squarePlanId) {
+      console.error('❌ Missing Square plan ID for interval:', interval)
       throw new Error(`Square plan ID not configured for ${interval} billing`)
     }
 
     const SQUARE_ACCESS_TOKEN = Deno.env.get('SQUARE_ACCESS_TOKEN')
     const SQUARE_API_URL = Deno.env.get('SQUARE_API_URL') || 'https://connect.squareupsandbox.com'
+    const SQUARE_LOCATION_ID = Deno.env.get('SQUARE_LOCATION_ID')
     
-    if (!SQUARE_ACCESS_TOKEN) throw new Error('Server configuration error: Missing Square Token')
+    if (!SQUARE_ACCESS_TOKEN) {
+      console.error('❌ SQUARE_ACCESS_TOKEN not configured')
+      throw new Error('Server configuration error: Missing Square Token')
+    }
+
+    if (!SQUARE_LOCATION_ID) {
+      console.error('❌ SQUARE_LOCATION_ID not configured')
+      throw new Error('Server configuration error: Missing Square Location ID')
+    }
+
+    console.log('✅ Square API configured:', SQUARE_API_URL)
+    console.log('✅ Using plan ID:', squarePlanId)
 
     const customerId = await getOrCreateSquareCustomer(supabase, user.id, SQUARE_ACCESS_TOKEN, SQUARE_API_URL)
+    console.log('✅ Customer ID:', customerId)
 
-    const checkoutRequest = {
+    // Create subscription - Square will use phases from the plan variation
+    const subscriptionRequest = {
       idempotency_key: crypto.randomUUID(),
-      subscription_plan_id: squarePlanId,
+      location_id: SQUARE_LOCATION_ID,
       customer_id: customerId,
-      start_date: new Date().toISOString().split('T')[0],
-      card_id: null,
+      plan_variation_id: squarePlanId,
+      // For RELATIVE pricing, phases are defined in the plan variation itself
+      // We just need to reference it - no need to pass phases here
     }
+
+    console.log('📤 Creating subscription with request:', JSON.stringify(subscriptionRequest, null, 2))
 
     const subscriptionResponse = await fetch(`${SQUARE_API_URL}/v2/subscriptions`, {
       method: 'POST',
@@ -73,78 +108,86 @@ serve(async (req) => {
         'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
         'Square-Version': '2024-01-18',
       },
-      body: JSON.stringify(checkoutRequest),
+      body: JSON.stringify(subscriptionRequest),
     })
 
     const subscriptionResult = await subscriptionResponse.json()
 
     if (!subscriptionResponse.ok) {
-      console.error('Square Subscription Error:', subscriptionResult)
-      throw new Error(subscriptionResult.errors?.[0]?.detail || 'Subscription creation failed')
+      console.error('❌ Square Subscription Error:', subscriptionResult)
+      const errorDetail = subscriptionResult.errors?.[0]?.detail || subscriptionResult.errors?.[0]?.field || subscriptionResult.errors?.[0]?.code || 'Subscription creation failed'
+      throw new Error(errorDetail)
     }
 
     const subscription = subscriptionResult.subscription
+    console.log('✅ Subscription created:', subscription?.id)
 
+    // Get invoice URL for payment
+    const invoiceId = subscription?.invoice_ids?.[0]
+    let checkoutUrl = `${Deno.env.get('SITE_URL') || 'http://localhost:3000'}/pricing?success=true`
+
+    if (invoiceId) {
+      // Get invoice to find payment URL
+      const invoiceResponse = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}`, {
+        headers: {
+          'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+          'Square-Version': '2024-01-18',
+        },
+      })
+
+      const invoiceResult = await invoiceResponse.json()
+      if (invoiceResponse.ok && invoiceResult.invoice?.public_url) {
+        checkoutUrl = invoiceResult.invoice.public_url
+        console.log('✅ Invoice URL:', checkoutUrl)
+      }
+    }
+
+    // Save subscription record
     const { error: dbError } = await supabase
       .from('user_subscriptions')
       .upsert({
         user_id: user.id,
         plan_id: plan_id,
-        square_subscription_id: subscription.id,
+        square_subscription_id: subscription?.id || null,
         square_customer_id: customerId,
         billing_interval: interval,
-        status: subscription.status === 'ACTIVE' ? 'active' : 'incomplete',
-        current_period_start: subscription.start_date || new Date().toISOString(),
-        current_period_end: subscription.charged_through_date || null,
-        cancel_at_period_end: subscription.canceled_date ? true : false,
+        status: subscription?.status === 'ACTIVE' ? 'active' : 'pending',
+        current_period_start: subscription?.start_date || new Date().toISOString(),
+        current_period_end: subscription?.charged_through_date || null,
+        cancel_at_period_end: false,
       }, {
         onConflict: 'user_id',
       })
 
     if (dbError) {
-      console.error('DB Error:', dbError)
+      console.warn('⚠️ DB Error (non-fatal):', dbError)
     }
 
-    const paymentLinkResponse = await fetch(`${SQUARE_API_URL}/v2/checkout`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
-        'Square-Version': '2024-01-18',
-      },
-      body: JSON.stringify({
-        idempotency_key: crypto.randomUUID(),
-        checkout_page_settings: {
-          redirect_url: `${Deno.env.get('SITE_URL') || 'http://localhost:3000'}/pricing?success=true`,
-          ask_for_shipping_address: false,
-        },
-        subscription_plan_id: squarePlanId,
-        customer_id: customerId,
-      }),
-    })
-
-    const paymentLinkResult = await paymentLinkResponse.json()
-
-    if (!paymentLinkResponse.ok) {
-      throw new Error(paymentLinkResult.errors?.[0]?.detail || 'Payment link creation failed')
-    }
+    console.log('✅ Returning checkout URL:', checkoutUrl)
 
     return new Response(JSON.stringify({ 
-      url: paymentLinkResult.checkout?.checkout_page_url || paymentLinkResult.checkout_page_url,
-      subscription_id: subscription.id,
+      url: checkoutUrl,
+      subscription_id: subscription?.id,
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 200,
     })
 
   } catch (error) {
+    console.error('❌ Error in square-create-subscription-checkout:', error)
+    
     if (error instanceof z.ZodError) {
+      console.error('Validation error:', error.errors)
       return new Response(JSON.stringify({ error: 'Invalid request', details: error.errors }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         status: 400,
       })
     }
-    return new Response(JSON.stringify({ error: error.message }), {
+    
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred'
+    console.error('Error message:', errorMessage)
+    
+    return new Response(JSON.stringify({ error: errorMessage }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 400,
     })
@@ -157,17 +200,34 @@ async function getOrCreateSquareCustomer(
   squareToken: string,
   squareApiUrl: string
 ): Promise<string> {
-  const { data: profile } = await supabase
-    .from('users_profile')
-    .select('square_customer_id, email, full_name')
-    .eq('id', userId)
-    .single()
+  // Check if customer already exists in user_subscriptions
+  const { data: existingSub } = await supabase
+    .from('user_subscriptions')
+    .select('square_customer_id')
+    .eq('user_id', userId)
+    .maybeSingle()
 
-  if (profile?.square_customer_id) {
-    return profile.square_customer_id
+  if (existingSub?.square_customer_id) {
+    console.log('Using existing Square customer:', existingSub.square_customer_id)
+    return existingSub.square_customer_id
   }
 
-  const { data: { user } } = await supabase.auth.getUser(userId)
+  // Get user details from auth
+  const { data: { user }, error: userError } = await supabase.auth.admin.getUserById(userId)
+  
+  if (userError || !user) {
+    console.error('Failed to get user:', userError)
+    throw new Error('Failed to retrieve user information')
+  }
+
+  // Get display name from profile if available
+  const { data: profile } = await supabase
+    .from('users_profile')
+    .select('display_name')
+    .eq('id', userId)
+    .maybeSingle()
+
+  console.log('Creating Square customer for:', user.email)
   
   const customerResponse = await fetch(`${squareApiUrl}/v2/customers`, {
     method: 'POST',
@@ -178,14 +238,15 @@ async function getOrCreateSquareCustomer(
     },
     body: JSON.stringify({
       idempotency_key: crypto.randomUUID(),
-      given_name: profile?.full_name || user?.email?.split('@')[0] || 'Customer',
-      email_address: profile?.email || user?.email || undefined,
+      given_name: profile?.display_name || user?.email?.split('@')[0] || 'Customer',
+      email_address: user?.email || undefined,
     }),
   })
 
   const customerResult = await customerResponse.json()
 
   if (!customerResponse.ok) {
+    console.error('Square customer creation failed:', customerResult)
     throw new Error(customerResult.errors?.[0]?.detail || 'Failed to create Square customer')
   }
 
@@ -194,11 +255,19 @@ async function getOrCreateSquareCustomer(
     throw new Error('No customer ID returned from Square')
   }
 
-  await supabase
+  console.log('Square customer created:', customerId)
+  
+  // Save Square customer ID to user profile for future use
+  const { error: updateError } = await supabase
     .from('users_profile')
     .update({ square_customer_id: customerId })
     .eq('id', userId)
-
+  
+  if (updateError) {
+    console.warn('Failed to save Square customer ID to profile:', updateError)
+    // Don't throw - the subscription can still proceed
+  }
+  
   return customerId
 }
 

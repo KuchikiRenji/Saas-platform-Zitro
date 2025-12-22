@@ -46,37 +46,51 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
   useEffect(() => {
     const fetchPlans = async () => {
       if (!SUPABASE_CONFIGURED) {
+        console.warn('Supabase not configured for PricingSection');
         setLoading(false);
         return;
       }
 
-      const { data, error } = await supabase
-        .from('subscription_plans')
-        .select('*')
-        .eq('is_active', true)
-        .order('price_monthly', { ascending: true });
+      try {
+        const { data, error } = await supabase
+          .from('subscription_plans')
+          .select('*')
+          .eq('is_active', true)
+          .order('price_monthly', { ascending: true });
 
-      if (error) {
-        console.error('Error fetching plans:', error);
+        if (error) {
+          console.error('Error fetching plans:', error);
+          setLoading(false);
+          return;
+        }
+
+        if (data) {
+          console.log('Fetched plans:', data);
+          const parsedPlans: SubscriptionPlan[] = data.map(item => ({
+            id: item.id,
+            name: item.name,
+            price_monthly: item.price_monthly !== null ? Number(item.price_monthly) : 0,
+            credits_monthly: item.credits_monthly,
+            features: typeof item.features === 'object' && item.features !== null ? item.features as SubscriptionPlan['features'] : null,
+          }));
+          setPlans(parsedPlans);
+        }
         setLoading(false);
-        return;
+      } catch (err) {
+        console.error('Exception fetching plans:', err);
+        setLoading(false);
       }
-
-      if (data) {
-        console.log('Fetched plans:', data);
-        const parsedPlans: SubscriptionPlan[] = data.map(item => ({
-          id: item.id,
-          name: item.name,
-          price_monthly: item.price_monthly !== null ? Number(item.price_monthly) : 0,
-          credits_monthly: item.credits_monthly,
-          features: typeof item.features === 'object' && item.features !== null ? item.features as SubscriptionPlan['features'] : null,
-        }));
-        setPlans(parsedPlans);
-      }
-      setLoading(false);
     };
 
-    fetchPlans();
+    // Add timeout fallback to prevent infinite loading
+    const timeoutId = setTimeout(() => {
+      console.warn('PricingSection fetch timeout - stopping loading state');
+      setLoading(false);
+    }, 10000); // 10 second timeout
+
+    fetchPlans().finally(() => clearTimeout(timeoutId));
+
+    return () => clearTimeout(timeoutId);
   }, []);
 
   if (loading) {

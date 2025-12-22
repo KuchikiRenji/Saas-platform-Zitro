@@ -42,7 +42,7 @@ export const Pricing = ({ onBack }: PricingProps) => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { plan: currentPlan, loading: subscriptionLoading } = useSubscription();
-  const [isAnnual, setIsAnnual] = useState(false);
+  const [isAnnual, setIsAnnual] = useState(false); // Only monthly plans available for now
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingPlanId, setProcessingPlanId] = useState<string | null>(null);
@@ -97,7 +97,7 @@ export const Pricing = ({ onBack }: PricingProps) => {
     try {
       const result = await invokeEdgeFunction<{ url?: string }>('square-create-subscription-checkout', {
         plan_id: planId,
-        interval: isAnnual ? 'annual' : 'monthly'
+        interval: 'monthly' // Always use monthly for now (annual not configured yet)
       });
 
       if (result?.url) {
@@ -168,27 +168,30 @@ export const Pricing = ({ onBack }: PricingProps) => {
         <p className={styles.subtitle}>{t('pricing.subtitle')}</p>
       </div>
 
-      <div className={styles.toggleWrapper}>
-        <div className={styles.toggleContainer}>
-          <button 
-            onClick={() => setIsAnnual(false)} 
-            className={`${styles.toggleButton} ${!isAnnual ? styles.toggleButtonActive : ''}`}
-            type="button"
-            aria-pressed={!isAnnual}
-          >
-            {t('pricing.monthly')}
-          </button>
-          <button 
-            onClick={() => setIsAnnual(true)} 
-            className={`${styles.toggleButton} ${isAnnual ? styles.toggleButtonActive : ''}`}
-            type="button"
-            aria-pressed={isAnnual}
-          >
-            {t('pricing.annual')}
-            <span className={styles.discountBadge}>{t('pricing.save')}</span>
-          </button>
+      {/* Hide annual toggle if no annual plans are configured */}
+      {false && (
+        <div className={styles.toggleWrapper}>
+          <div className={styles.toggleContainer}>
+            <button 
+              onClick={() => setIsAnnual(false)} 
+              className={`${styles.toggleButton} ${!isAnnual ? styles.toggleButtonActive : ''}`}
+              type="button"
+              aria-pressed={!isAnnual}
+            >
+              {t('pricing.monthly')}
+            </button>
+            <button 
+              onClick={() => setIsAnnual(true)} 
+              className={`${styles.toggleButton} ${isAnnual ? styles.toggleButtonActive : ''}`}
+              type="button"
+              aria-pressed={isAnnual}
+            >
+              {t('pricing.annual')}
+              <span className={styles.discountBadge}>{t('pricing.save')}</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className={styles.plansGrid}>
         {sortedPlans.length === 0 ? (
