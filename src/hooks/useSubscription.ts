@@ -69,16 +69,50 @@ export function useSubscription() {
 
     setState(prev => ({ ...prev, loading: true, error: null }));
 
-    const { data, error } = await supabase
+    let data, error;
+    
+    // Try fetching with nested plan data first
+    const result = await supabase
       .from('user_subscriptions')
       .select(`
         *,
         plan:subscription_plans(*)
       `)
       .eq('user_id', user.id)
-      .single();
+      .maybeSingle();
+    
+    data = result.data;
+    error = result.error;
+
+    // If nested query fails with 406, try fetching separately
+    if (error && error.code === '406') {
+      console.warn('Nested subscription query failed, fetching separately:', error);
+      const subResult = await supabase
+        .from('user_subscriptions')
+        .select('*')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      
+      if (subResult.data && !subResult.error) {
+        const planResult = await supabase
+          .from('subscription_plans')
+          .select('*')
+          .eq('id', subResult.data.plan_id)
+          .single();
+        
+        if (planResult.data && !planResult.error) {
+          data = { ...subResult.data, plan: planResult.data };
+          error = null;
+        } else {
+          error = planResult.error;
+        }
+      } else {
+        error = subResult.error;
+      }
+    }
 
     if (error) {
+      console.error('Error fetching subscription:', error);
       setState(prev => ({ 
         ...prev, 
         error: new Error(error.message),
