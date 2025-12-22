@@ -340,7 +340,7 @@ export const MainGrid = ({ onNavigate }: MainGridProps) => {
         >
           {t('home.title')}
         </h1>
-        <div className="flex-shrink-0 relative z-[9998]">
+        <div className="flex-shrink-0">
           <UserMenu onNavigate={onNavigate} />
         </div>
       </section>
