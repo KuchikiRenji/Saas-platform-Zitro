@@ -16,15 +16,20 @@ export default defineConfig(({ mode }) => {
   const soundhelixTarget = env.VITE_SOUNDHELIX_TARGET ?? DEFAULT_SOUNDHELIX_TARGET;
   const currentDir = dirname(fileURLToPath(import.meta.url));
 
+  // Only set COOP/COEP headers for localhost or when explicitly enabled
+  // These headers are ignored by browsers for non-localhost HTTP origins
+  // Set VITE_ENABLE_COOP_HEADERS=true to force enable them
+  const enableCoopHeaders = env.VITE_ENABLE_COOP_HEADERS === 'true' || resolvedHost === 'localhost' || resolvedHost === '127.0.0.1';
+
   return {
     plugins: [react()],
     server: {
       port: validPort,
       host: resolvedHost,
-      headers: {
+      headers: enableCoopHeaders ? {
         'Cross-Origin-Embedder-Policy': 'require-corp',
         'Cross-Origin-Opener-Policy': 'same-origin',
-      },
+      } : {},
       proxy: {
         '/media/soundhelix/': {
           target: soundhelixTarget,

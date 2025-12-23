@@ -52,6 +52,8 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
       }
 
       try {
+        console.log('📡 Fetching pricing plans from Supabase...');
+        
         const { data, error } = await supabase
           .from('subscription_plans')
           .select('*')
@@ -59,13 +61,13 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
           .order('price_monthly', { ascending: true });
 
         if (error) {
-          console.error('Error fetching plans:', error);
+          console.error('❌ Error fetching plans:', error);
           setLoading(false);
           return;
         }
 
         if (data) {
-          console.log('Fetched plans:', data);
+          console.log('✅ Successfully fetched pricing plans:', data.length);
           const parsedPlans: SubscriptionPlan[] = data.map(item => ({
             id: item.id,
             name: item.name,
@@ -74,10 +76,12 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
             features: typeof item.features === 'object' && item.features !== null ? item.features as SubscriptionPlan['features'] : null,
           }));
           setPlans(parsedPlans);
+        } else {
+          console.warn('⚠️ No pricing plans data returned');
         }
         setLoading(false);
       } catch (err) {
-        console.error('Exception fetching plans:', err);
+        console.error('❌ Exception fetching plans:', err);
         setLoading(false);
       }
     };
