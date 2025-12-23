@@ -58,7 +58,13 @@ serve(async (req) => {
       throw new Error('Subscription plan not found')
     }
 
-    console.log('✅ Plan found:', plan.name)
+    console.log('✅ Plan found:', {
+      name: plan.name,
+      price_monthly: plan.price_monthly,
+      price_in_dollars: plan.price_monthly ? `$${(plan.price_monthly / 100).toFixed(2)}` : 'N/A',
+      square_plan_id_monthly: plan.square_plan_id_monthly,
+      square_plan_id_annual: plan.square_plan_id_annual
+    })
 
     const squarePlanId = interval === 'annual' 
       ? plan.square_plan_id_annual 
@@ -68,6 +74,8 @@ serve(async (req) => {
       console.error('❌ Missing Square plan ID for interval:', interval)
       throw new Error(`Square plan ID not configured for ${interval} billing`)
     }
+    
+    console.log('🔑 Using Square plan ID:', squarePlanId, 'for', interval, 'billing')
 
     const SQUARE_ACCESS_TOKEN = Deno.env.get('SQUARE_ACCESS_TOKEN')
     const SQUARE_API_URL = Deno.env.get('SQUARE_API_URL') || 'https://connect.squareupsandbox.com'
@@ -163,6 +171,105 @@ serve(async (req) => {
       console.warn('⚠️ DB Error (non-fatal):', dbError)
     }
 
+    // Send pricing information email to user
+    try {
+      const userEmail = user.email
+      if (userEmail) {
+        console.log('📧 Sending pricing information email to:', userEmail)
+        
+        const priceInDollars = plan.price_monthly ? (plan.price_monthly / 100).toFixed(2) : '0.00'
+        const intervalText = interval === 'annual' ? 'year' : 'month'
+        const annualPrice = interval === 'annual' && plan.price_monthly 
+          ? ((plan.price_monthly * 12 * 0.5) / 100).toFixed(2) 
+          : null
+        
+        const emailHtml = `
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>Pricing Information - ${plan.name}</title>
+          </head>
+          <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+            <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; text-align: center; border-radius: 10px 10px 0 0;">
+              <h1 style="color: white; margin: 0; font-size: 28px;">Thank You for Your Interest!</h1>
+            </div>
+            
+            <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 10px 10px;">
+              <p style="font-size: 16px; margin-bottom: 20px;">Hello,</p>
+              
+              <p style="font-size: 16px; margin-bottom: 20px;">
+                Thank you for your interest in our <strong>${plan.name}</strong> plan. Here are the pricing details:
+              </p>
+              
+              <div style="background: white; border: 2px solid #667eea; border-radius: 8px; padding: 25px; margin: 25px 0;">
+                <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">${plan.name}</h2>
+                <div style="font-size: 32px; font-weight: bold; color: #1f2937; margin: 15px 0;">
+                  CA$${priceInDollars}
+                  <span style="font-size: 18px; color: #6b7280;">/${intervalText}</span>
+                </div>
+                ${annualPrice ? `
+                  <div style="color: #059669; font-size: 14px; margin-top: 10px;">
+                    Annual billing: CA$${annualPrice}/year (Save 50%!)
+                  </div>
+                ` : ''}
+                
+                <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #e5e7eb;">
+                  <h3 style="font-size: 18px; margin-bottom: 15px; color: #1f2937;">Plan Features:</h3>
+                  <ul style="list-style: none; padding: 0; margin: 0;">
+                    ${plan.features?.aiVideos ? `<li style="padding: 8px 0; border-bottom: 1px solid #f3f4f6;">✓ ${plan.features.aiVideos} AI Videos per month</li>` : ''}
+                    ${plan.features?.exportMinutes ? `<li style="padding: 8px 0; border-bottom: 1px solid #f3f4f6;">✓ ${plan.features.exportMinutes} Export Minutes per month</li>` : ''}
+                    ${plan.features?.voiceMinutes ? `<li style="padding: 8px 0; border-bottom: 1px solid #f3f4f6;">✓ ${plan.features.voiceMinutes} Voice Minutes per month</li>` : ''}
+                    ${plan.features?.aiImages ? `<li style="padding: 8px 0; border-bottom: 1px solid #f3f4f6;">✓ ${plan.features.aiImages} AI Images per month</li>` : ''}
+                  </ul>
+                </div>
+              </div>
+              
+              <div style="text-align: center; margin: 30px 0;">
+                <a href="${checkoutUrl}" style="display: inline-block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; text-decoration: none; padding: 15px 30px; border-radius: 8px; font-weight: bold; font-size: 16px;">
+                  Complete Your Subscription
+                </a>
+              </div>
+              
+              <p style="font-size: 14px; color: #6b7280; margin-top: 30px;">
+                If you have any questions, please don't hesitate to contact us at <a href="mailto:support@zitro.ai" style="color: #667eea;">support@zitro.ai</a>
+              </p>
+              
+              <p style="font-size: 14px; color: #6b7280; margin-top: 20px;">
+                Best regards,<br>
+                The Zitro AI Team
+              </p>
+            </div>
+          </body>
+          </html>
+        `
+        
+        // Invoke send-email function
+        const emailResponse = await supabase.functions.invoke('send-email', {
+          body: {
+            to: userEmail,
+            subject: `Pricing Information - ${plan.name} Plan`,
+            html: emailHtml,
+            from: 'support@zitro.ai',
+            fromName: 'Zitro AI'
+          }
+        })
+        
+        if (emailResponse.error) {
+          console.warn('⚠️ Failed to send pricing email:', emailResponse.error)
+          // Don't fail the subscription if email fails
+        } else {
+          console.log('✅ Pricing information email sent successfully')
+        }
+      } else {
+        console.warn('⚠️ User email not available, skipping email send')
+      }
+    } catch (emailError) {
+      console.warn('⚠️ Error sending pricing email (non-fatal):', emailError)
+      // Don't fail the subscription if email fails
+    }
+
     console.log('✅ Returning checkout URL:', checkoutUrl)
 
     return new Response(JSON.stringify({ 
@@ -184,8 +291,27 @@ serve(async (req) => {
       })
     }
     
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred'
+    let errorMessage = error instanceof Error ? error.message : 'Unknown error occurred'
     console.error('Error message:', errorMessage)
+    
+    // Improve error messages to avoid confusion with user registration
+    // Square API errors might mention "registration" which refers to customer registration, not user registration
+    if (errorMessage.toLowerCase().includes('registration') && 
+        !errorMessage.toLowerCase().includes('payment') && 
+        !errorMessage.toLowerCase().includes('account')) {
+      errorMessage = errorMessage.replace(/registration/gi, 'payment account setup')
+    }
+    
+    // Provide user-friendly error messages
+    if (errorMessage.includes('Failed to retrieve user information')) {
+      errorMessage = 'Authentication error. Please log out and log back in, then try again.'
+    } else if (errorMessage.includes('Unauthorized')) {
+      errorMessage = 'Session expired. Please log out and log back in, then try again.'
+    } else if (errorMessage.includes('Square plan ID not configured')) {
+      errorMessage = 'Subscription plan configuration error. Please contact support.'
+    } else if (errorMessage.includes('Missing Square')) {
+      errorMessage = 'Payment system configuration error. Please contact support.'
+    }
     
     return new Response(JSON.stringify({ error: errorMessage }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -247,7 +373,9 @@ async function getOrCreateSquareCustomer(
 
   if (!customerResponse.ok) {
     console.error('Square customer creation failed:', customerResult)
-    throw new Error(customerResult.errors?.[0]?.detail || 'Failed to create Square customer')
+    const squareError = customerResult.errors?.[0]?.detail || customerResult.errors?.[0]?.code || 'Failed to create payment account'
+    // Provide clearer error message that doesn't confuse with user registration
+    throw new Error(`Payment account setup failed: ${squareError}. Please try again or contact support.`)
   }
 
   const customerId = customerResult.customer?.id

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Trophy,
   Download,
@@ -32,6 +32,8 @@ import { CardSkeleton } from '../../common/atoms/Skeleton';
 import { getRecentProjects, ProjectItem } from '../library';
 import { QUICK_TOOLS, FULL_VIDEO_TOOLS, viewTypeToFeatureId } from '../../../constants/home';
 import { UserMenu } from '../../common/UserMenu';
+import { useAuth } from '../../../hooks/useAuth';
+import { supabase } from '../../../lib/supabase';
 
 const TOOLS_GRID_CLASS = 'grid grid-cols-3 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-4 lg:gap-5';
 const MAIN_FEATURES_GRID_CLASS =
@@ -263,8 +265,113 @@ const DownloadCard = ({
 );
 export const MainGrid = ({ onNavigate }: MainGridProps) => {
   const { t } = useTranslation();
+  const { user, session, profile } = useAuth();
   const [recentProjects] = useState<ProjectItem[]>(() => getRecentProjects(3));
   const [isLoading] = useState(false);
+  
+  // State to store user display name (can be set from token check)
+  const [userDisplayName, setUserDisplayName] = useState<string | null>(null);
+  
+  // Get user's display name for personalized greeting
+  const getUserDisplayName = () => {
+    // Priority: profile display name > userDisplayName from token > email username
+    if (profile?.display_name) {
+      return profile.display_name;
+    }
+    if (userDisplayName) {
+      return userDisplayName;
+    }
+    if (user?.email) {
+      return user.email.split('@')[0];
+    }
+    return null;
+  };
+  
+  const displayName = getUserDisplayName();
+
+  // Check for token when user is on home page
+  useEffect(() => {
+    const checkToken = async () => {
+      // Always check direct session first, even if user from hook is not available yet
+      try {
+        const { data: { session: directSession }, error } = await supabase.auth.getSession();
+        
+        if (directSession?.access_token && directSession?.user) {
+          console.log('🏠 Home page - Token found via direct session check:', {
+            hasUser: !!user,
+            userId: user?.id || directSession.user.id,
+            userEmail: user?.email || directSession.user.email,
+            hasSession: !!session,
+            hasAccessToken: !!directSession.access_token,
+            tokenLength: directSession.access_token.length,
+            tokenPreview: `${directSession.access_token.substring(0, 20)}...`,
+            sessionExpiresAt: directSession.expires_at ? new Date(directSession.expires_at * 1000).toISOString() : 'N/A',
+            timestamp: new Date().toISOString()
+          });
+
+          // Verify token can be used for identification
+          const { data: { user: tokenUser }, error: tokenError } = await supabase.auth.getUser(directSession.access_token);
+          console.log('✅ Token validation result:', {
+            canIdentifyUser: !!tokenUser,
+            userId: tokenUser?.id,
+            userEmail: tokenUser?.email,
+            tokenValid: !tokenError,
+            tokenError: tokenError?.message
+          });
+
+          // If we have a token user but no profile yet, try to get display name from profile
+          if (tokenUser && !profile?.display_name) {
+            try {
+              const { data: userProfile } = await supabase
+                .from('users_profile')
+                .select('display_name')
+                .eq('id', tokenUser.id)
+                .single();
+              
+              if (userProfile?.display_name) {
+                setUserDisplayName(userProfile.display_name);
+                console.log('✅ User display name loaded from profile:', userProfile.display_name);
+              } else if (tokenUser.email) {
+                // Fallback to email username
+                setUserDisplayName(tokenUser.email.split('@')[0]);
+              }
+            } catch (profileError) {
+              console.warn('⚠️ Could not fetch profile for display name:', profileError);
+              // Fallback to email username
+              if (tokenUser.email) {
+                setUserDisplayName(tokenUser.email.split('@')[0]);
+              }
+            }
+          }
+
+          // Also log hook state for comparison
+          if (user || session) {
+            console.log('📊 Hook state comparison:', {
+              hasUserFromHook: !!user,
+              hasSessionFromHook: !!session,
+              hookUserId: user?.id,
+              hookSessionToken: session?.access_token ? `${session.access_token.substring(0, 20)}...` : 'N/A'
+            });
+          }
+        } else {
+          console.log('ℹ️ Home page - No session found in Supabase');
+          if (error) {
+            console.warn('⚠️ Session check error:', error.message);
+          }
+        }
+      } catch (err) {
+        console.error('❌ Error checking token:', err);
+      }
+    };
+
+    // Check token regardless of hook state (direct session is more reliable)
+    // Add a small delay to ensure auth state has time to propagate
+    const timeoutId = setTimeout(() => {
+      checkToken();
+    }, 100);
+
+    return () => clearTimeout(timeoutId);
+  }, [user, session]);
   const platformLabels = {
     instagram: t('common.platform.instagram'),
     tiktok: t('common.platform.tiktok'),
@@ -329,7 +436,7 @@ export const MainGrid = ({ onNavigate }: MainGridProps) => {
   }
   return (
     <div className="flex flex-col gap-4 sm:gap-6 lg:gap-8">
-      <section className="animate-fade-in flex items-center justify-between" aria-label="Page Header">
+      <section className="animate-fade-in flex items-center justify-between relative z-50" aria-label="Page Header">
         <h1
           className="text-white tracking-tight"
           style={{
@@ -338,9 +445,12 @@ export const MainGrid = ({ onNavigate }: MainGridProps) => {
             lineHeight: '1.25',
           }}
         >
-          {t('home.title')}
+          {displayName 
+            ? `Hi, ${displayName}! What would you like to create today?`
+            : t('home.title')
+          }
         </h1>
-        <div className="flex-shrink-0">
+        <div className="flex-shrink-0 relative z-50">
           <UserMenu onNavigate={onNavigate} />
         </div>
       </section>

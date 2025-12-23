@@ -3,6 +3,7 @@ import { ArrowLeft, Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { EMAIL_REGEX, MIN_PASSWORD_LENGTH } from '../../../constants/validation';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { useAuth } from '../../../hooks/useAuth';
+import { supabase } from '../../../lib/supabase';
 import { AuthBackground } from './AuthBackground';
 
 interface LoginProps {
@@ -27,12 +28,77 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
 
   // Watch for user to become available after successful login
   useEffect(() => {
-    if (loginSuccessRef.current && user && !authLoading) {
+    console.log('👀 Login useEffect triggered:', { 
+      loginSuccessRef: loginSuccessRef.current, 
+      hasUser: !!user, 
+      authLoading,
+      userId: user?.id,
+      isLoading
+    });
+    
+    // Navigate if user becomes available and we're in loading state (login in progress)
+    // This catches when onAuthStateChange updates the user state
+    if (user && !authLoading && isLoading) {
+      console.log('✅ User available during login (from auth state change), navigating immediately...');
       loginSuccessRef.current = false;
       setIsLoading(false);
-      onSuccess();
+      // Use setTimeout to ensure state updates are processed
+      setTimeout(() => {
+        console.log('🚀 Calling onSuccess()...');
+        try {
+          onSuccess();
+          console.log('✅ onSuccess() called successfully');
+        } catch (err) {
+          console.error('❌ Error calling onSuccess():', err);
+        }
+      }, 100);
+    } else if (loginSuccessRef.current && user && !authLoading) {
+      console.log('✅ User available (from loginSuccessRef), navigating...');
+      loginSuccessRef.current = false;
+      setIsLoading(false);
+      setTimeout(() => {
+        console.log('🚀 Calling onSuccess()...');
+        try {
+          onSuccess();
+          console.log('✅ onSuccess() called successfully');
+        } catch (err) {
+          console.error('❌ Error calling onSuccess():', err);
+        }
+      }, 100);
     }
-  }, [user, authLoading, onSuccess]);
+  }, [user, authLoading, onSuccess, isLoading]);
+
+  // Also listen directly to auth state changes as a backup
+  useEffect(() => {
+    if (!isLoading) return; // Only listen during login
+    
+    console.log('👂 Setting up direct auth state listener...');
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      async (event, session) => {
+        console.log('🔔 Direct auth state change in Login component:', { event, hasSession: !!session, userId: session?.user?.id });
+        
+        if (event === 'SIGNED_IN' && session?.user && isLoading) {
+          console.log('✅ SIGNED_IN detected in Login component, navigating...');
+          setIsLoading(false);
+          loginSuccessRef.current = false;
+          setTimeout(() => {
+            console.log('🚀 Calling onSuccess() from auth state listener...');
+            try {
+              onSuccess();
+              console.log('✅ onSuccess() called successfully from listener');
+            } catch (err) {
+              console.error('❌ Error calling onSuccess() from listener:', err);
+            }
+          }, 100);
+        }
+      }
+    );
+
+    return () => {
+      console.log('🧹 Cleaning up auth state listener');
+      subscription.unsubscribe();
+    };
+  }, [isLoading, onSuccess]);
 
   const emailErrorId = errors.email ? 'login-email-error' : undefined;
   const passwordErrorId = errors.password ? 'login-password-error' : undefined;
@@ -58,41 +124,68 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validateForm()) return;
+    console.log('🔵 Login form submitted');
+    
+    if (!validateForm()) {
+      console.warn('⚠️ Form validation failed');
+      return;
+    }
 
     setIsLoading(true);
     setErrors({});
     loginSuccessRef.current = false;
 
     try {
-      const { error } = await signInWithEmail(email, password);
+      console.log('📡 Attempting to sign in...', { email });
+      const { data, error } = await signInWithEmail(email, password);
+      console.log('📦 Sign in response:', { hasData: !!data, hasError: !!error, error: error?.message });
 
       if (error) {
+        console.error('❌ Login error:', error);
+        console.error('❌ Error details:', {
+          message: error.message,
+          status: error.status,
+          name: error.name,
+          fullError: JSON.stringify(error, null, 2)
+        });
         setIsLoading(false);
         loginSuccessRef.current = false;
-        if (error.message.includes('Invalid login credentials')) {
+        
+        const errorMessage = error.message || 'Login failed';
+        if (errorMessage.includes('Invalid login credentials') || errorMessage.includes('Invalid login')) {
           setErrors({ general: t('auth.invalidCredentials') });
-        } else if (error.message.includes('Email not confirmed') || error.message.includes('email_not_confirmed')) {
+        } else if (errorMessage.includes('Email not confirmed') || errorMessage.includes('email_not_confirmed')) {
           setErrors({ general: t('auth.emailNotConfirmed') });
         } else {
-          setErrors({ general: error.message });
+          setErrors({ general: errorMessage });
         }
         return;
       }
 
       // Mark that login was successful
+      console.log('✅ Login successful, waiting for user state...', { 
+        hasData: !!data, 
+        hasUser: !!data?.user,
+        userId: data?.user?.id,
+        currentUser: !!user,
+        authLoading
+      });
+      
+      // Mark login as in progress - useEffect will handle navigation when user becomes available
       loginSuccessRef.current = true;
       
-      // Wait a moment for state to update, then navigate
-      // The useEffect will also watch for user to become available as a backup
+      // The useEffect will detect when user becomes available and call onSuccess()
+      // Set a fallback timeout in case user state doesn't update
       setTimeout(() => {
-        if (loginSuccessRef.current) {
+        if (loginSuccessRef.current && isLoading) {
+          console.warn('⚠️ Fallback: Forcing navigation after 3 seconds...');
           setIsLoading(false);
-          onSuccess();
           loginSuccessRef.current = false;
+          onSuccess();
         }
-      }, 200);
+      }, 3000);
     } catch (error) {
+      console.error('❌ Login exception:', error);
       setIsLoading(false);
       loginSuccessRef.current = false;
       if (error instanceof TypeError && error.message === 'Failed to fetch') {

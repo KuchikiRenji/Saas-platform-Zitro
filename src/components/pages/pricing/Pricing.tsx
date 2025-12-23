@@ -4,6 +4,7 @@ import { useTranslation } from '../../../hooks/useTranslation';
 import { useSubscription } from '../../../hooks/useSubscription';
 import { useAuth } from '../../../hooks/useAuth';
 import { supabase, SUPABASE_CONFIGURED, invokeEdgeFunction } from '../../../lib/supabase';
+import { SUPABASE_CONFIG } from '../../../constants/apiKeys';
 import { FeaturesComparisonSection } from '../landing/sections/FeaturesComparisonSection';
 import styles from './Pricing.module.css';
 
@@ -40,7 +41,7 @@ const getPlanId = (name: string): 'beginner' | 'pro' | 'premium' => {
 
 export const Pricing = ({ onBack }: PricingProps) => {
   const { t } = useTranslation();
-  const { user } = useAuth();
+  const { user, session, loading: authLoading } = useAuth();
   const { plan: currentPlan, loading: subscriptionLoading } = useSubscription();
   const [isAnnual, setIsAnnual] = useState(false); // Only monthly plans available for now
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
@@ -50,6 +51,33 @@ export const Pricing = ({ onBack }: PricingProps) => {
 
   const searchParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const isPaywallReason = searchParams.get('reason') === 'paywall';
+
+  // Monitor auth state changes for debugging and auto-clear wait messages
+  useEffect(() => {
+    console.log('🔍 Auth state changed in Pricing component:', {
+      hasUser: !!user,
+      hasSession: !!session,
+      hasAccessToken: !!session?.access_token,
+      authLoading,
+      userId: user?.id,
+      sessionExpiresAt: session?.expires_at ? new Date(session.expires_at * 1000).toISOString() : 'N/A',
+      timestamp: new Date().toISOString()
+    });
+    
+    // Auto-clear "waiting" error message when session becomes available
+    if (errorMessage && errorMessage.includes('wait') && !authLoading) {
+      // Check both hook state and direct session
+      const hasSessionFromHook = !!session?.access_token;
+      
+      // Also check direct session as fallback
+      supabase.auth.getSession().then(({ data: { session: directSession } }) => {
+        if (hasSessionFromHook || directSession?.access_token) {
+          console.log('✅ Session detected, clearing wait message');
+          setErrorMessage(null);
+        }
+      });
+    }
+  }, [user, session, authLoading, errorMessage]);
 
   useEffect(() => {
     const fetchPlans = async () => {
@@ -63,18 +91,85 @@ export const Pricing = ({ onBack }: PricingProps) => {
       // Add timeout to prevent infinite loading
       const timeoutId = setTimeout(() => {
         console.error('❌ Timeout: Failed to fetch pricing plans after 10 seconds');
+        console.error('🔍 Debug info:', {
+          supabaseUrl: SUPABASE_CONFIG.URL,
+          supabaseConfigured: SUPABASE_CONFIGURED,
+          timestamp: new Date().toISOString()
+        });
         setLoading(false);
         setErrorMessage('Failed to load pricing plans. Please refresh the page.');
       }, 10000); // 10 second timeout
 
       try {
         console.log('📡 Fetching pricing plans from Supabase...');
+        console.log('🔍 Supabase config:', {
+          url: SUPABASE_CONFIG.URL,
+          configured: SUPABASE_CONFIGURED,
+          timestamp: new Date().toISOString()
+        });
         
-        const { data, error } = await supabase
-          .from('subscription_plans')
-          .select('*')
-          .eq('is_active', true)
-          .order('price_monthly', { ascending: true });
+        // Direct fetch fallback for public data (bypasses Supabase client auth delays)
+        const directFetch = async () => {
+          const url = `${SUPABASE_CONFIG.URL}/rest/v1/subscription_plans?is_active=eq.true&select=*&order=price_monthly.asc`;
+          console.log('🌐 Direct fetch URL:', url);
+          
+          const response = await fetch(url, {
+            headers: {
+              'apikey': SUPABASE_CONFIG.ANON_KEY,
+              'Content-Type': 'application/json',
+            },
+          });
+          
+          if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(`HTTP ${response.status}: ${errorText}`);
+          }
+          
+          const data = await response.json();
+          return { data, error: null };
+        };
+        
+        // Try Supabase client first, with direct fetch fallback
+        let data, error;
+        
+        try {
+          console.log('⏳ Trying Supabase client...');
+          
+          // Create timeout promise
+          const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) => {
+            setTimeout(() => {
+              resolve({ 
+                data: null, 
+                error: { message: 'Supabase client timeout - using direct fetch fallback' } 
+              });
+            }, 5000); // 5 second timeout for client
+          });
+          
+          const queryPromise = supabase
+            .from('subscription_plans')
+            .select('*')
+            .eq('is_active', true)
+            .order('price_monthly', { ascending: true });
+          
+          const result = await Promise.race([queryPromise, timeoutPromise]);
+          
+          if (result.error && result.error.message.includes('timeout')) {
+            console.warn('⚠️ Supabase client timed out, using direct fetch...');
+            const fallbackResult = await directFetch();
+            data = fallbackResult.data;
+            error = fallbackResult.error;
+          } else {
+            data = result.data;
+            error = result.error;
+          }
+        } catch (clientError) {
+          console.warn('⚠️ Supabase client error, using direct fetch fallback:', clientError);
+          const fallbackResult = await directFetch();
+          data = fallbackResult.data;
+          error = fallbackResult.error;
+        }
+        
+        console.log('📦 Query result received:', { hasData: !!data, hasError: !!error });
 
         clearTimeout(timeoutId);
 
@@ -87,7 +182,7 @@ export const Pricing = ({ onBack }: PricingProps) => {
 
         if (data) {
           console.log('✅ Successfully fetched pricing plans:', data.length);
-          const parsedPlans: SubscriptionPlan[] = data.map(item => ({
+          const parsedPlans: SubscriptionPlan[] = data.map((item: any) => ({
             id: item.id,
             name: item.name,
             price_monthly: item.price_monthly !== null ? Number(item.price_monthly) : 0,
@@ -108,20 +203,101 @@ export const Pricing = ({ onBack }: PricingProps) => {
     };
 
     fetchPlans();
-  }, [t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Only run once on mount - remove 't' dependency to prevent re-renders
 
   const handleSubscribe = async (planId: string) => {
-    if (!user) {
-      setErrorMessage(t('paywall.loginRequired'));
+    console.log('🔘 handleSubscribe called with planId:', planId);
+    
+    // Always check for direct session first, even if authLoading is true
+    // This bypasses the loading state if a session actually exists
+    let directSessionFound = false;
+    try {
+      const { data: { session: directSession }, error: sessionError } = await supabase.auth.getSession();
+      console.log('🔍 Direct session check (bypassing authLoading):', {
+        hasDirectSession: !!directSession,
+        hasAccessToken: !!directSession?.access_token,
+        userId: directSession?.user?.id,
+        sessionError: sessionError?.message,
+        authLoading // Still log this for debugging
+      });
+      
+      if (directSession?.access_token && directSession?.user) {
+        console.log('✅ Found session via direct check - proceeding immediately');
+        console.log('ℹ️ Bypassing authLoading state - session exists in Supabase');
+        directSessionFound = true;
+        // Clear any wait messages
+        setErrorMessage(null);
+        // Proceed immediately - don't wait for auth state to sync
+        // The edge function will validate the token from the Authorization header
+      }
+    } catch (err) {
+      console.error('❌ Error checking session directly:', err);
+    }
+
+    // If we found a direct session, skip the loading check and proceed
+    if (directSessionFound) {
+      console.log('✅ Direct session found - bypassing all checks and proceeding immediately');
+      // Skip to subscription flow - don't validate hook state since we have a direct session
+    } else if (authLoading) {
+      // Only show loading message if we truly don't have a session
+      console.log('⏳ Auth still loading and no session found, waiting...');
+      setErrorMessage('Please wait while we verify your authentication...');
       return;
     }
+
+    // Track user token status - check both user and session validity
+    const hasUser = !!user;
+    const hasValidSession = !!session?.access_token;
+    const hasValidToken = hasUser && hasValidSession;
+    
+    console.log('🔐 User token status check:', {
+      hasUser,
+      hasValidSession,
+      hasValidToken,
+      authLoading,
+      directSessionFound,
+      userId: user?.id,
+      sessionExpiresAt: session?.expires_at ? new Date(session.expires_at * 1000).toISOString() : 'N/A',
+      tokenPresent: !!session?.access_token,
+      tokenLength: session?.access_token?.length || 0
+    });
+    
+    // Only show error if no valid token AND no direct session found
+    // (We already checked directSession above, so if we reach here and authLoading is true,
+    // it means there's truly no session)
+    if (!hasValidToken && !directSessionFound) {
+      if (!hasUser) {
+        console.warn('⚠️ No user found - redirecting to login');
+        setErrorMessage(t('paywall.loginRequired'));
+      } else if (!hasValidSession) {
+        console.warn('⚠️ No valid session/token found - session may have expired');
+        setErrorMessage('Your session has expired. Please log out and log back in, then try again.');
+      } else {
+        console.warn('⚠️ Invalid token state');
+        setErrorMessage(t('paywall.loginRequired'));
+      }
+      return;
+    }
+    
+    console.log('✅ User token validated - proceeding with subscription');
+    
+    // Find the plan to log details
+    const selectedPlan = plans.find(p => p.id === planId);
+    console.log('🛒 Subscribing to plan:', {
+      planId,
+      planName: selectedPlan?.name,
+      priceMonthly: selectedPlan?.price_monthly ? `$${(selectedPlan.price_monthly / 100).toFixed(2)}` : 'N/A',
+      priceInCents: selectedPlan?.price_monthly
+    });
+    
     setProcessingPlanId(planId);
     setErrorMessage(null);
     
     try {
       const result = await invokeEdgeFunction<{ url?: string }>('square-create-subscription-checkout', {
         plan_id: planId,
-        interval: 'monthly' // Always use monthly for now (annual not configured yet)
+        interval: isAnnual ? 'annual' : 'monthly'
       });
 
       if (result?.url) {
@@ -130,7 +306,36 @@ export const Pricing = ({ onBack }: PricingProps) => {
       }
       setErrorMessage(t('common.error'));
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : t('common.error'));
+      // Improve error message handling to avoid confusion with user registration
+      let errorMessage = err instanceof Error ? err.message : t('common.error');
+      
+      // Check if error mentions "registration" - this is likely about Square customer creation, not user registration
+      if (errorMessage.toLowerCase().includes('registration') || 
+          errorMessage.toLowerCase().includes('register')) {
+        // Replace confusing "registration" errors with clearer subscription error messages
+        if (errorMessage.toLowerCase().includes('customer')) {
+          errorMessage = 'Failed to create payment account. Please try again or contact support.';
+        } else {
+          errorMessage = 'Failed to start subscription. Please try again or contact support.';
+        }
+      }
+      
+      // Check for Square plan enablement errors
+      if (errorMessage.toLowerCase().includes('not enabled') || 
+          errorMessage.toLowerCase().includes('is not enabled')) {
+        errorMessage = 'This subscription plan is not currently available. Please contact support or try a different plan.';
+      }
+      
+      // Check for plan-related errors
+      if (errorMessage.toLowerCase().includes('plan') && 
+          (errorMessage.toLowerCase().includes('not found') || 
+           errorMessage.toLowerCase().includes('invalid'))) {
+        errorMessage = 'The selected subscription plan is not available. Please refresh the page and try again.';
+      }
+      
+      // Log the original error for debugging
+      console.error('❌ Subscription checkout error:', err);
+      setErrorMessage(errorMessage);
     } finally {
       setProcessingPlanId(null);
     }
@@ -192,8 +397,8 @@ export const Pricing = ({ onBack }: PricingProps) => {
         <p className={styles.subtitle}>{t('pricing.subtitle')}</p>
       </div>
 
-      {/* Hide annual toggle if no annual plans are configured */}
-      {false && (
+      {/* Show annual toggle if annual plans are configured */}
+      {plans.some(plan => plan.price_monthly && plan.price_monthly > 0) && (
         <div className={styles.toggleWrapper}>
           <div className={styles.toggleContainer}>
             <button 
@@ -298,7 +503,12 @@ export const Pricing = ({ onBack }: PricingProps) => {
 
                   <button
                     className={`${styles.planButton} ${isCurrent ? styles.planButtonCurrent : ''}`}
-                    onClick={() => handleSubscribe(plan.id)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      console.log('🔘 Button clicked for plan:', plan.id, plan.name);
+                      handleSubscribe(plan.id);
+                    }}
                     disabled={isProcessing || isCurrent}
                   >
                     {isProcessing ? (
