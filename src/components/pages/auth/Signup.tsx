@@ -5,6 +5,7 @@ import { useTranslation } from '../../../hooks/useTranslation';
 import { useAuth } from '../../../hooks/useAuth';
 import { supabase } from '../../../lib/supabase';
 import { AuthBackground } from './AuthBackground';
+import { EmailVerification } from './EmailVerification';
 
 interface SignupProps {
   onBack: () => void;
@@ -205,27 +206,19 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
           <p className="text-[var(--color-text-secondary)]">{t('auth.startJourney')}</p>
         </header>
 
-        <section
-          className="bg-[var(--color-surface)] border border-[var(--color-border-default)] rounded-2xl p-8 md:backdrop-blur-xl"
-          role="main"
-          aria-label={t('auth.createAccount')}
-        >
-          {signupSuccess ? (
-            <div className="text-center space-y-4">
-              <div className="w-16 h-16 mx-auto rounded-full bg-[var(--color-brand-primary)]/10 flex items-center justify-center">
-                <Mail className="w-8 h-8 text-[var(--color-brand-primary)]" />
-              </div>
-              <h2 className="text-xl font-bold text-[var(--color-text-primary)]">{t('auth.checkEmail')}</h2>
-              <p className="text-[var(--color-text-secondary)]">{t('auth.confirmationSent')}</p>
-              <button
-                onClick={onNavigateToLogin}
-                className="w-full py-3 bg-[var(--color-brand-primary)] text-[var(--color-text-primary)] rounded-xl font-bold hover:brightness-110 transition-all"
-                type="button"
-              >
-                {t('auth.backToLogin')}
-              </button>
-            </div>
-          ) : (
+        {signupSuccess ? (
+          <EmailVerification
+            email={email}
+            onBack={onBack}
+            onSuccess={onSuccess}
+            onNavigateToLogin={onNavigateToLogin}
+          />
+        ) : (
+          <section
+            className="bg-[var(--color-surface)] border border-[var(--color-border-default)] rounded-2xl p-8 md:backdrop-blur-xl"
+            role="main"
+            aria-label={t('auth.createAccount')}
+          >
             <>
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>
               {errors.general && (
@@ -411,8 +404,8 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
               </p>
             </footer>
             </>
-          )}
-        </section>
+          </section>
+        )}
       </main>
     </div>
   );

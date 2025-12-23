@@ -489,6 +489,43 @@ export function useAuth() {
     }
   }, []);
 
+  const verifyOtp = useCallback(async (email: string, token: string) => {
+    setState(prev => ({ ...prev, loading: true, error: null }));
+    
+    try {
+      const { data, error } = await supabase.auth.verifyOtp({
+        email,
+        token,
+        type: 'signup',
+      });
+
+      if (error) {
+        setState(prev => ({ ...prev, error, loading: false }));
+        return { error };
+      }
+
+      // If session exists, user is verified and logged in
+      if (data?.session && data?.user) {
+        const profile = await fetchProfile(data.user.id);
+        setState({
+          user: data.user,
+          profile,
+          session: data.session,
+          loading: false,
+          error: null,
+        });
+      } else {
+        setState(prev => ({ ...prev, error: null, loading: false }));
+      }
+
+      return { data };
+    } catch (err: any) {
+      const error = { message: err instanceof Error ? err.message : 'Failed to verify code' } as AuthError;
+      setState(prev => ({ ...prev, error, loading: false }));
+      return { error };
+    }
+  }, [fetchProfile]);
+
   const validateSession = useCallback(async (_silent = false) => {
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
@@ -612,6 +649,7 @@ export function useAuth() {
     resetPasswordForEmail,
     updatePassword,
     resendConfirmationEmail,
+    verifyOtp,
     validateSession,
   };
 }
