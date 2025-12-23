@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Sparkles, ChevronRight, Loader2, User, Star, Crown, ArrowLeft } from 'lucide-react';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { useSubscription } from '../../../hooks/useSubscription';
@@ -209,69 +209,54 @@ export const Pricing = ({ onBack }: PricingProps) => {
   const handleSubscribe = async (planId: string) => {
     console.log('🔘 handleSubscribe called with planId:', planId);
     
-    // Always check for direct session first, even if authLoading is true
-    // This bypasses the loading state if a session actually exists
+    // Check login information without refreshing the page
+    console.log('🔍 Checking saved login information...');
+    
+    // Wait a moment for any pending auth state updates
+    await new Promise(resolve => setTimeout(resolve, 100));
+    
+    // Check if user is logged in
     let directSessionFound = false;
     try {
       const { data: { session: directSession }, error: sessionError } = await supabase.auth.getSession();
-      console.log('🔍 Direct session check (bypassing authLoading):', {
+      console.log('🔍 Direct session check:', {
         hasDirectSession: !!directSession,
         hasAccessToken: !!directSession?.access_token,
         userId: directSession?.user?.id,
         sessionError: sessionError?.message,
-        authLoading // Still log this for debugging
+        authLoading
       });
       
       if (directSession?.access_token && directSession?.user) {
-        console.log('✅ Found session via direct check - proceeding immediately');
-        console.log('ℹ️ Bypassing authLoading state - session exists in Supabase');
+        console.log('✅ Login information found - user is authenticated');
         directSessionFound = true;
-        // Clear any wait messages
         setErrorMessage(null);
-        // Proceed immediately - don't wait for auth state to sync
-        // The edge function will validate the token from the Authorization header
       }
     } catch (err) {
-      console.error('❌ Error checking session directly:', err);
+      console.error('❌ Error checking session:', err);
     }
 
-    // If we found a direct session, skip the loading check and proceed
-    if (directSessionFound) {
-      console.log('✅ Direct session found - bypassing all checks and proceeding immediately');
-      // Skip to subscription flow - don't validate hook state since we have a direct session
-    } else if (authLoading) {
-      // Only show loading message if we truly don't have a session
-      console.log('⏳ Auth still loading and no session found, waiting...');
-      setErrorMessage('Please wait while we verify your authentication...');
-      return;
-    }
-
-    // Track user token status - check both user and session validity
+    // Check auth state from hook
     const hasUser = !!user;
     const hasValidSession = !!session?.access_token;
     const hasValidToken = hasUser && hasValidSession;
     
-    console.log('🔐 User token status check:', {
+    console.log('🔐 Login status:', {
       hasUser,
       hasValidSession,
       hasValidToken,
       authLoading,
       directSessionFound,
-      userId: user?.id,
-      sessionExpiresAt: session?.expires_at ? new Date(session.expires_at * 1000).toISOString() : 'N/A',
-      tokenPresent: !!session?.access_token,
-      tokenLength: session?.access_token?.length || 0
+      userId: user?.id
     });
     
-    // Only show error if no valid token AND no direct session found
-    // (We already checked directSession above, so if we reach here and authLoading is true,
-    // it means there's truly no session)
+    // If user is not logged in, show error and stop
     if (!hasValidToken && !directSessionFound) {
       if (!hasUser) {
-        console.warn('⚠️ No user found - redirecting to login');
+        console.warn('⚠️ No user found - login required');
         setErrorMessage(t('paywall.loginRequired'));
       } else if (!hasValidSession) {
-        console.warn('⚠️ No valid session/token found - session may have expired');
+        console.warn('⚠️ No valid session found - session may have expired');
         setErrorMessage('Your session has expired. Please log out and log back in, then try again.');
       } else {
         console.warn('⚠️ Invalid token state');
@@ -280,7 +265,13 @@ export const Pricing = ({ onBack }: PricingProps) => {
       return;
     }
     
-    console.log('✅ User token validated - proceeding with subscription');
+    // User is logged in - proceed with subscription
+    console.log('✅ Login information verified - proceeding with subscription');
+    proceedWithSubscription(planId);
+  };
+
+  const proceedWithSubscription = useCallback(async (planId: string) => {
+    console.log('🛒 Proceeding with subscription for plan:', planId);
     
     // Find the plan to log details
     const selectedPlan = plans.find(p => p.id === planId);
@@ -339,7 +330,8 @@ export const Pricing = ({ onBack }: PricingProps) => {
     } finally {
       setProcessingPlanId(null);
     }
-  };
+  }, [plans, isAnnual, t]);
+
 
   const sortedPlans = useMemo(() => 
     [...plans].sort((a, b) => (a.price_monthly ?? 0) - (b.price_monthly ?? 0)),
