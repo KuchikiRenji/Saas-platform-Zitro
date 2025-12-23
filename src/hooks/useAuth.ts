@@ -75,7 +75,8 @@ export function useAuth() {
           key.includes('token') || 
           key.includes('session') ||
           key.includes('user') ||
-          key.includes('profile')
+          key.includes('profile') ||
+          key === 'zitro_sid' // Clear analytics session ID
         )) {
           sessionKeysToRemove.push(key);
         }

@@ -24,84 +24,70 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
   const [isLoading, setIsLoading] = useState(false);
   const [isResendingEmail, setIsResendingEmail] = useState(false);
   const [emailResent, setEmailResent] = useState(false);
-  const loginSuccessRef = useRef(false);
+  const hasClearedSessionRef = useRef(false);
 
-  // Watch for user to become available after successful login
+  // Clear existing session on mount
   useEffect(() => {
-    console.log('👀 Login useEffect triggered:', { 
-      loginSuccessRef: loginSuccessRef.current, 
-      hasUser: !!user, 
-      authLoading,
-      userId: user?.id,
-      isLoading
-    });
+    let isMounted = true;
     
-    // Navigate if user becomes available and we're in loading state (login in progress)
-    // This catches when onAuthStateChange updates the user state
-    if (user && !authLoading && isLoading) {
-      console.log('✅ User available during login (from auth state change), navigating immediately...');
-      loginSuccessRef.current = false;
-      setIsLoading(false);
-      // Use setTimeout to ensure state updates are processed
-      setTimeout(() => {
-        console.log('🚀 Calling onSuccess()...');
-        try {
-          onSuccess();
-          console.log('✅ onSuccess() called successfully');
-        } catch (err) {
-          console.error('❌ Error calling onSuccess():', err);
-        }
-      }, 100);
-    } else if (loginSuccessRef.current && user && !authLoading) {
-      console.log('✅ User available (from loginSuccessRef), navigating...');
-      loginSuccessRef.current = false;
-      setIsLoading(false);
-      setTimeout(() => {
-        console.log('🚀 Calling onSuccess()...');
-        try {
-          onSuccess();
-          console.log('✅ onSuccess() called successfully');
-        } catch (err) {
-          console.error('❌ Error calling onSuccess():', err);
-        }
-      }, 100);
-    }
-  }, [user, authLoading, onSuccess, isLoading]);
-
-  // Also listen directly to auth state changes as a backup
-  useEffect(() => {
-    if (!isLoading) return; // Only listen during login
-    
-    console.log('👂 Setting up direct auth state listener...');
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
-        console.log('🔔 Direct auth state change in Login component:', { event, hasSession: !!session, userId: session?.user?.id });
-        
-        if (event === 'SIGNED_IN' && session?.user && isLoading) {
-          console.log('✅ SIGNED_IN detected in Login component, navigating...');
-          setIsLoading(false);
-          loginSuccessRef.current = false;
-          setTimeout(() => {
-            console.log('🚀 Calling onSuccess() from auth state listener...');
+    const clearSession = async () => {
+      if (hasClearedSessionRef.current || !isMounted) return;
+      
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session && isMounted) {
+          hasClearedSessionRef.current = true;
+          await supabase.auth.signOut();
+          
+          // Clear storage
+          ['localStorage', 'sessionStorage'].forEach(storageType => {
             try {
-              onSuccess();
-              console.log('✅ onSuccess() called successfully from listener');
-            } catch (err) {
-              console.error('❌ Error calling onSuccess() from listener:', err);
+              const storage = storageType === 'localStorage' ? localStorage : sessionStorage;
+              const keysToRemove: string[] = [];
+              
+              for (let i = 0; i < storage.length; i++) {
+                const key = storage.key(i);
+                if (key && (
+                  key.startsWith('sb-') || 
+                  key.includes('supabase') || 
+                  key.includes('auth') ||
+                  key.includes('user') ||
+                  key.includes('profile') ||
+                  key.includes('credits') ||
+                  key.includes('subscription') ||
+                  key === 'zitro_sid'
+                )) {
+                  keysToRemove.push(key);
+                }
+              }
+              keysToRemove.forEach(key => storage.removeItem(key));
+            } catch (e) {
+              // Ignore errors
             }
-          }, 100);
+          });
+        }
+      } catch (err) {
+        if (isMounted) {
+          console.warn('Failed to clear session:', err);
         }
       }
-    );
-
-    return () => {
-      console.log('🧹 Cleaning up auth state listener');
-      subscription.unsubscribe();
     };
-  }, [isLoading, onSuccess]);
+    
+    clearSession();
+    return () => { isMounted = false; };
+  }, []);
 
-  const emailErrorId = errors.email ? 'login-email-error' : undefined;
-  const passwordErrorId = errors.password ? 'login-password-error' : undefined;
+  // Navigate when user becomes available after successful login
+  useEffect(() => {
+    if (user && !authLoading && isLoading) {
+      setIsLoading(false);
+      // Small delay to ensure state is settled
+      const timeoutId = setTimeout(() => {
+        onSuccess();
+      }, 100);
+      return () => clearTimeout(timeoutId);
+    }
+  }, [user, authLoading, isLoading, onSuccess]);
 
   const validateForm = (): boolean => {
     const newErrors: { email?: string; password?: string } = {};
@@ -124,33 +110,20 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('🔵 Login form submitted');
+    e.stopPropagation();
     
-    if (!validateForm()) {
-      console.warn('⚠️ Form validation failed');
-      return;
-    }
+    if (isLoading) return;
+    
+    if (!validateForm()) return;
 
     setIsLoading(true);
     setErrors({});
-    loginSuccessRef.current = false;
 
     try {
-      console.log('📡 Attempting to sign in...', { email });
       const { data, error } = await signInWithEmail(email, password);
-      console.log('📦 Sign in response:', { hasData: !!data, hasError: !!error, error: error?.message });
 
       if (error) {
-        console.error('❌ Login error:', error);
-        console.error('❌ Error details:', {
-          message: error.message,
-          status: error.status,
-          name: error.name,
-          fullError: JSON.stringify(error, null, 2)
-        });
         setIsLoading(false);
-        loginSuccessRef.current = false;
-        
         const errorMessage = error.message || 'Login failed';
         if (errorMessage.includes('Invalid login credentials') || errorMessage.includes('Invalid login')) {
           setErrors({ general: t('auth.invalidCredentials') });
@@ -162,32 +135,25 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
         return;
       }
 
-      // Mark that login was successful
-      console.log('✅ Login successful, waiting for user state...', { 
-        hasData: !!data, 
-        hasUser: !!data?.user,
-        userId: data?.user?.id,
-        currentUser: !!user,
-        authLoading
-      });
-      
-      // Mark login as in progress - useEffect will handle navigation when user becomes available
-      loginSuccessRef.current = true;
-      
-      // The useEffect will detect when user becomes available and call onSuccess()
-      // Set a fallback timeout in case user state doesn't update
-      setTimeout(() => {
-        if (loginSuccessRef.current && isLoading) {
-          console.warn('⚠️ Fallback: Forcing navigation after 3 seconds...');
+      // If we have user data immediately, navigate right away
+      if (data?.user && data?.session) {
+        // Wait a moment for useAuth state to update, then navigate
+        setTimeout(() => {
           setIsLoading(false);
-          loginSuccessRef.current = false;
           onSuccess();
-        }
-      }, 3000);
+        }, 200);
+      } else {
+        // Wait for user state to update via useEffect
+        // Fallback timeout in case state doesn't update
+        setTimeout(() => {
+          if (isLoading) {
+            setIsLoading(false);
+            onSuccess();
+          }
+        }, 2000);
+      }
     } catch (error) {
-      console.error('❌ Login exception:', error);
       setIsLoading(false);
-      loginSuccessRef.current = false;
       if (error instanceof TypeError && error.message === 'Failed to fetch') {
         setErrors({ general: 'Network Error: Please check your internet connection or Supabase configuration.' });
       } else {
@@ -222,7 +188,6 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
         setErrors({ general: error.message });
       } else {
         setEmailResent(true);
-        setErrors({});
       }
     } catch (error) {
       setErrors({ general: error instanceof Error ? error.message : 'Failed to resend confirmation email' });
@@ -304,7 +269,7 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
                     onChange={(e) => handleEmailChange(e.target.value)}
                     className="w-full pl-12 pr-4 py-3 bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-xl text-[var(--color-text-primary)] placeholder:text-[color-mix(in-srgb,var(--color-text-primary),40%_transparent)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors"
                     aria-invalid={Boolean(errors.email)}
-                    aria-describedby={emailErrorId}
+                    aria-describedby={errors.email ? 'login-email-error' : undefined}
                     aria-required="true"
                     placeholder={t('auth.enterEmailExample')}
                     autoComplete="email"
@@ -330,7 +295,7 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
                     onChange={(e) => handlePasswordChange(e.target.value)}
                     className="w-full pl-12 pr-12 py-3 bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-xl text-[var(--color-text-primary)] placeholder:text-[color-mix(in-srgb,var(--color-text-primary),40%_transparent)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors"
                     aria-invalid={Boolean(errors.password)}
-                    aria-describedby={passwordErrorId}
+                    aria-describedby={errors.password ? 'login-password-error' : undefined}
                     aria-required="true"
                     placeholder={t('auth.enterPassword')}
                     autoComplete="current-password"

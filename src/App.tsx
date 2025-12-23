@@ -371,6 +371,7 @@ const App = () => {
     if (currentView === 'login') {
       return (
         <Login
+          key="login"
           onBack={() => handleNavigate('landing')}
           onSuccess={handleAuthSuccess}
           onNavigateToSignup={() => handleNavigate('signup')}
@@ -381,6 +382,7 @@ const App = () => {
     if (currentView === 'signup') {
       return (
         <Signup
+          key="signup"
           onBack={() => handleNavigate('landing')}
           onSuccess={handleAuthSuccess}
           onNavigateToLogin={() => handleNavigate('login')}
