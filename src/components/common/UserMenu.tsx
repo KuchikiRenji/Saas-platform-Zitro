@@ -32,10 +32,14 @@ export const UserMenu = ({ onNavigate }: UserMenuProps) => {
   }
 
   const handleLogout = async () => {
-    await signOut();
-    setIsOpen(false);
-    if (onNavigate) {
-      onNavigate('landing');
+    try {
+      setIsOpen(false);
+      await signOut();
+      if (onNavigate) {
+        onNavigate('landing');
+      }
+    } catch (error) {
+      console.error('Logout error:', error);
     }
   };
 
@@ -90,11 +94,17 @@ export const UserMenu = ({ onNavigate }: UserMenuProps) => {
               <p className="text-xs text-zinc-400 truncate">{user.email}</p>
             </div>
             <button
-              onClick={() => {
-                if (onNavigate) {
-                  onNavigate('profile');
-                }
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
                 setIsOpen(false);
+                if (onNavigate) {
+                  try {
+                    onNavigate('profile');
+                  } catch (error) {
+                    console.error('Navigation error:', error);
+                  }
+                }
               }}
               className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-zinc-300 hover:text-white hover:bg-zinc-800/50 transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-brand-primary-rgb))]/50"
               role="menuitem"

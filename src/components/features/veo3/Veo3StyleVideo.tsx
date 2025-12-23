@@ -34,12 +34,59 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
   const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [generationProgress, setGenerationProgress] = useState(0);
+  const progressIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     return () => {
       if (generatedVideoUrl) URL.revokeObjectURL(generatedVideoUrl);
+      if (progressIntervalRef.current) {
+        clearInterval(progressIntervalRef.current);
+      }
     };
   }, [generatedVideoUrl]);
+
+  // Progress simulation during generation
+  useEffect(() => {
+    if (isGenerating) {
+      setGenerationProgress(0);
+      // Simulate progress over 5 seconds, reaching 56%
+      const duration = 5000; // 5 seconds
+      const targetProgress = 56; // Progress up to 56%
+      const steps = 56; // 56 steps to reach 56%
+      const interval = duration / steps;
+      
+      progressIntervalRef.current = setInterval(() => {
+        setGenerationProgress((prev) => {
+          if (prev >= targetProgress) {
+            // Stop at 56% and wait for actual completion
+            if (progressIntervalRef.current) {
+              clearInterval(progressIntervalRef.current);
+              progressIntervalRef.current = null;
+            }
+            return targetProgress;
+          }
+          return prev + (targetProgress / steps);
+        });
+      }, interval);
+    } else {
+      if (progressIntervalRef.current) {
+        clearInterval(progressIntervalRef.current);
+        progressIntervalRef.current = null;
+      }
+      // Reset progress when not generating (unless it just completed)
+      const currentProgress = generationProgress;
+      if (currentProgress !== 100) {
+        setGenerationProgress(0);
+      }
+    }
+
+    return () => {
+      if (progressIntervalRef.current) {
+        clearInterval(progressIntervalRef.current);
+      }
+    };
+  }, [isGenerating]);
 
   const handleGenerate = useCallback(async () => {
     if (!prompt.trim()) {
@@ -70,6 +117,8 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
     // Step 3: User is authenticated and has sufficient credits - proceed with generation
     setIsGenerating(true);
     setError(null);
+    setGenerationProgress(0);
+    
     try {
       const videoUrl = await runwayService.generateVideo({
         prompt: prompt,
@@ -79,10 +128,19 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
         style: 'cinematic'
       });
       
+      // Set progress to 95% while downloading
+      setGenerationProgress(95);
+      
       const res = await fetch(videoUrl);
       if (!res.ok) throw new Error('Failed to download generated video');
       const blob = await res.blob();
       const objectUrl = URL.createObjectURL(blob);
+      
+      // Complete progress
+      setGenerationProgress(100);
+      
+      // Wait a moment to show 100% before completing
+      await new Promise(resolve => setTimeout(resolve, 500));
       
       if (generatedVideoUrl) URL.revokeObjectURL(generatedVideoUrl);
       setGeneratedVideoUrl(objectUrl);
@@ -90,6 +148,8 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
       setError(e instanceof Error ? e.message : t('veo3.exportFailed'));
     } finally {
       setIsGenerating(false);
+      // Reset progress after a brief delay to show completion
+      setTimeout(() => setGenerationProgress(0), 1000);
     }
   }, [prompt, generatedVideoUrl, t, model, durationSeconds, aspectRatio, user, session, checkCanAfford, navigateToPricing]);
 
@@ -281,13 +341,33 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
 
               {isGenerating && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center p-8 text-center gap-6">
-                  <div className="relative">
-                    <div className="w-16 h-16 rounded-full border-2 border-white/10" />
-                    <div className="absolute inset-0 w-16 h-16 rounded-full border-t-2 border-blue-500 animate-spin" />
+                  <div className="relative w-24 h-24 flex items-center justify-center">
+                    {/* Z Icon Image */}
+                    <img 
+                      src="/678.svg" 
+                      alt="Zitro" 
+                      className="w-20 h-20 object-contain animate-pulse"
+                    />
+                    {/* Optional: Add a subtle rotating border around the icon */}
+                    <div className="absolute inset-0 w-24 h-24 rounded-full border-2 border-transparent border-t-blue-500/30 animate-spin" style={{ animationDuration: '3s' }} />
                   </div>
-                  <div className="space-y-2">
-                    <h3 className="text-lg font-bold text-white">{t('veo3.recording')}</h3>
-                    <p className="text-xs text-zinc-400 max-w-[200px] leading-relaxed">Our AI is dreaming up your video. This usually takes 30-60 seconds.</p>
+                  <div className="space-y-4 w-full max-w-[280px]">
+                    <div className="space-y-2">
+                      <h3 className="text-lg font-bold text-white">{t('veo3.recording')}</h3>
+                      <p className="text-xs text-zinc-400 leading-relaxed">Our AI is dreaming up your video. This usually takes 30-60 seconds.</p>
+                    </div>
+                    {/* Progress Bar */}
+                    <div className="space-y-2">
+                      <div className="w-full h-2 bg-zinc-800/50 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-blue-500 via-purple-500 to-blue-500 transition-all duration-300 ease-out"
+                          style={{ width: `${Math.min(generationProgress, 100)}%` }}
+                        />
+                      </div>
+                      <span className="text-sm text-zinc-400 font-medium">
+                        {Math.round(generationProgress)}%
+                      </span>
+                    </div>
                   </div>
                 </div>
               )}

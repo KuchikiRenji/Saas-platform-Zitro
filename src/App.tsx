@@ -278,10 +278,15 @@ const App = () => {
   }, [syncWithLocation, validateSession]); // Removed user from dependencies
   const handleNavigate = useCallback(
     async (view: ViewType, mode?: CreationMode, search?: string, skipValidation = false) => {
+      console.log('🧭 handleNavigate called:', { view, mode, search, skipValidation, currentView });
+      
       // Only validate session on navigation if user exists and validation is not skipped
       // Use silent mode to reduce console noise
+      // Don't await - let it run in background so navigation isn't blocked
       if (user && !skipValidation) {
-        await validateSession(true);
+        validateSession(true).catch(err => {
+          console.warn('Session validation error during navigation (non-blocking):', err);
+        });
       }
       
       const nextMode = mode ?? creationMode;
@@ -291,8 +296,11 @@ const App = () => {
         const finalUrl = search ? `${targetUrl}${search}` : targetUrl;
         window.history.pushState({ view, mode: nextMode }, '', finalUrl);
       }
+      
+      // Update state immediately - don't wait for anything
       setCurrentView(view);
       setCreationMode(nextMode);
+      console.log('✅ Navigation state updated:', { view, nextMode });
     },
     [creationMode, user, validateSession]
   );
