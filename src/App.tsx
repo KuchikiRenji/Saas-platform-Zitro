@@ -237,7 +237,7 @@ const LayoutWithSidebar = ({ currentView, onNavigate, children, onCreateClick }:
   </div>
 );
 const App = () => {
-  const { user } = useAuth();
+  const { user, validateSession } = useAuth();
   const initialView = isBrowser ? resolveViewFromLocation(window.location.pathname) : 'landing';
   const initialMode = isBrowser ? resolveCreationMode(window.location.search, 'story') : 'story';
   const [currentView, setCurrentView] = useState<ViewType>(initialView);
@@ -257,16 +257,33 @@ const App = () => {
     if (!isBrowser) {
       return;
     }
-    const handlePopState = () => {
-      syncWithLocation();
+    
+    // Validate session on page load/refresh - always validate, even if user is null
+    // This ensures we restore the user state if a session exists in storage
+    const initValidation = async () => {
+      await validateSession(false);
     };
+    initValidation();
+    
+    const handlePopState = async () => {
+      syncWithLocation();
+      // Validate session on browser back/forward navigation (silent = true to reduce logs)
+      await validateSession(true);
+    };
+    
     window.addEventListener('popstate', handlePopState);
     return () => {
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [syncWithLocation]);
+  }, [syncWithLocation, validateSession]); // Removed user from dependencies
   const handleNavigate = useCallback(
-    (view: ViewType, mode?: CreationMode, search?: string) => {
+    async (view: ViewType, mode?: CreationMode, search?: string, skipValidation = false) => {
+      // Only validate session on navigation if user exists and validation is not skipped
+      // Use silent mode to reduce console noise
+      if (user && !skipValidation) {
+        await validateSession(true);
+      }
+      
       const nextMode = mode ?? creationMode;
       const modeForUrl = view === 'create-story' ? nextMode : mode;
       if (isBrowser) {
@@ -277,36 +294,43 @@ const App = () => {
       setCurrentView(view);
       setCreationMode(nextMode);
     },
-    [creationMode]
+    [creationMode, user, validateSession]
   );
 
   useEffect(() => {
-    const handleAppNavigate = (event: Event) => {
+    const handleAppNavigate = async (event: Event) => {
       const customEvent = event as CustomEvent<{ view: ViewType; mode?: CreationMode; search?: string }>;
       const { view, mode, search } = customEvent.detail;
-      handleNavigate(view, mode, search);
+      await handleNavigate(view, mode, search);
     };
 
     window.addEventListener('app:navigate', handleAppNavigate as EventListener);
     return () => window.removeEventListener('app:navigate', handleAppNavigate as EventListener);
   }, [handleNavigate]);
   const handleBack = useCallback(() => {
-    handleNavigate('home');
+    // Skip session validation for simple back button clicks
+    handleNavigate('home', undefined, undefined, true);
   }, [handleNavigate]);
   const handleAuthSuccess = useCallback(() => {
+    console.log('🎯 handleAuthSuccess called');
     // Check if user came from paywall redirect
     if (isBrowser) {
       const searchParams = new URLSearchParams(window.location.search);
       const isPaywallReason = searchParams.get('reason') === 'paywall';
       
+      console.log('📍 Navigation decision:', { isPaywallReason, currentView });
+      
       if (isPaywallReason) {
         // Redirect to pricing page after login from paywall
+        console.log('➡️ Navigating to pricing (paywall reason)');
         handleNavigate('pricing');
       } else {
         // Normal login flow - go to home
+        console.log('➡️ Navigating to home (normal login)');
         handleNavigate('home');
       }
     } else {
+      console.log('➡️ Navigating to home (non-browser)');
       handleNavigate('home');
     }
   }, [handleNavigate]);

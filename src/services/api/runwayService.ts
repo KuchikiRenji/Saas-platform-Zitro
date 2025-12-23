@@ -80,7 +80,7 @@ export const runwayService = {
     console.log('📤 Sending to Runway API:', {
       promptText: finalPrompt.substring(0, 50) + '...',
       model: modelToUse,
-      duration: duration,
+      duration: finalDuration, // Use finalDuration, not duration
       ratio: resolution,
       fullBody: requestBody,
       bodyString: JSON.stringify(requestBody)
@@ -97,9 +97,24 @@ export const runwayService = {
       console.error('❌ Runway service error:', taskData);
       let errorMessage = taskData.error;
       
+      // Check if it's a credit-related error from Runway API
+      if (errorMessage.toLowerCase().includes('credit') || errorMessage.toLowerCase().includes('insufficient')) {
+        errorMessage = 'Runway API account has insufficient credits. Please contact support or check your Runway API account balance.';
+      }
+      
       // Include issues if available
       if (taskData.details && typeof taskData.details === 'object') {
-        const details = taskData.details as { issues?: unknown[] };
+        const details = taskData.details as { issues?: unknown[]; error?: string | { message?: string } };
+        
+        // Check for credit errors in details
+        const detailsError = details.error;
+        if (detailsError) {
+          const errorText = typeof detailsError === 'string' ? detailsError : detailsError.message || '';
+          if (errorText.toLowerCase().includes('credit') || errorText.toLowerCase().includes('insufficient')) {
+            errorMessage = 'Runway API account has insufficient credits. Please contact support or check your Runway API account balance.';
+          }
+        }
+        
         if (details.issues && Array.isArray(details.issues) && details.issues.length > 0) {
           const issuesText = details.issues.map(issue => {
             if (typeof issue === 'string') return issue;

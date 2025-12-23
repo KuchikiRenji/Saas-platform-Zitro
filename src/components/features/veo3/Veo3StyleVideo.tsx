@@ -2,14 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, Film, Loader2, Sparkles, AlertCircle, Upload, Wand2, Settings2, Share2, Layers, Clock, Globe } from 'lucide-react';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { usePaywall } from '../../../hooks/usePaywall';
+import { useAuth } from '../../../hooks/useAuth';
+import { useCredits } from '../../../hooks/useCredits';
 import { runwayService } from '../../../services/api';
 import type { RunwayModel } from '../../../services/api/runwayService';
 import { downloadFileFromUrl } from '../../../utils/videoExport';
 import type { Veo3StyleVideoProps } from './types';
 
+// Credit cost for AI Video generation
+const AI_VIDEO_CREDIT_COST = 50;
+
 export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
   const { t } = useTranslation();
-  const { requireSubscription } = usePaywall();
+  const { navigateToPricing } = usePaywall();
+  const { user, session } = useAuth();
+  const { checkCanAfford } = useCredits();
   
   const [prompt, setPrompt] = useState('');
   const [language, setLanguage] = useState('en');
@@ -40,8 +47,27 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
       return;
     }
 
-    if (!requireSubscription('AI Video')) return;
+    // Step 1: Check if user is authenticated (has valid session/token)
+    const hasUser = !!user;
+    const hasValidSession = !!session?.access_token;
+    const isAuthenticated = hasUser && hasValidSession;
 
+    if (!isAuthenticated) {
+      // User is not logged in - navigate to login page
+      window.dispatchEvent(new CustomEvent('app:navigate', { 
+        detail: { view: 'login', search: '?reason=paywall' } 
+      }));
+      return;
+    }
+
+    // Step 2: User is authenticated - check credits
+    if (!checkCanAfford(AI_VIDEO_CREDIT_COST)) {
+      // Credits insufficient - navigate to pricing page
+      navigateToPricing();
+      return;
+    }
+
+    // Step 3: User is authenticated and has sufficient credits - proceed with generation
     setIsGenerating(true);
     setError(null);
     try {
@@ -65,7 +91,7 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
     } finally {
       setIsGenerating(false);
     }
-  }, [prompt, generatedVideoUrl, t, model, durationSeconds, aspectRatio]);
+  }, [prompt, generatedVideoUrl, t, model, durationSeconds, aspectRatio, user, session, checkCanAfford, navigateToPricing]);
 
   const handleDownload = useCallback(() => {
     if (!generatedVideoUrl) return;
