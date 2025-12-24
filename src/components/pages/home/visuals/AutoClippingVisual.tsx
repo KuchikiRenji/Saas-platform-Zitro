@@ -3,7 +3,7 @@ export const AutoClippingVisual = () => (
     <div className="w-32 h-44 bg-gradient-to-br from-slate-900 via-red-950 to-orange-900 rounded-2xl border-2 border-red-500/30 p-3 shadow-2xl flex flex-col transform rotate-3 hover:rotate-0 transition-all duration-700 animate-float relative overflow-hidden" style={{ animationDuration: '6s' }}>
       <div className="absolute inset-0 z-10">
         <img
-          src="/auto-clipping-new-CjrCXG6L.webp"
+          src="/auto-clipping-new-CjrCXG6L.png"
           alt=""
           className="w-full h-full object-cover opacity-80"
         />

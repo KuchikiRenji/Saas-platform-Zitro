@@ -56,7 +56,6 @@ const PUBLIC_VIEWS: ViewType[] = [
   'download-instagram',
   'download-tiktok',
   'download-youtube',
-  'streamer-blur',
   'quick-subtitles',
   'reddit-video',
   'background-remover',
@@ -153,7 +152,6 @@ const AutoClipping = lazy(() => import('./components').then(module => ({ default
 const VoiceClone = lazy(() => import('./components').then(module => ({ default: module.VoiceClone })));
 const VideoTranscriber = lazy(() => import('./components').then(module => ({ default: module.VideoTranscriber })));
 const VideoDownloader = lazy(() => import('./components').then(module => ({ default: module.VideoDownloader })));
-const StreamerBlur = lazy(() => import('./components').then(module => ({ default: module.StreamerBlur })));
 const QuickSubtitles = lazy(() => import('./components').then(module => ({ default: module.QuickSubtitles })));
 const RedditVideo = lazy(() => import('./components').then(module => ({ default: module.RedditVideo })));
 const BackgroundRemover = lazy(() => import('./components').then(module => ({ default: module.BackgroundRemover })));
@@ -173,7 +171,6 @@ const SIMPLE_VIEW_COMPONENTS: Partial<Record<ViewType, SimpleViewComponent>> = {
   'auto-clipping': AutoClipping,
   'voice-clone': VoiceClone,
   'video-transcriber': VideoTranscriber,
-  'streamer-blur': StreamerBlur,
   'quick-subtitles': QuickSubtitles,
   'reddit-video': RedditVideo,
   'background-remover': BackgroundRemover,

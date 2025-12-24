@@ -93,7 +93,7 @@ const QuickActionCard = ({
     tabIndex={0}
     className="bg-zinc-900/40 border border-white/[0.06] hover:border-white/[0.12] rounded-xl sm:rounded-2xl p-0 overflow-hidden flex flex-col group cursor-pointer h-full min-h-[210px] sm:min-h-[230px] transition-all duration-300 hover:bg-zinc-900/60 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-brand-primary-rgb))]/50 focus:ring-offset-2 focus:ring-offset-zinc-950 touch-manipulation active:scale-[0.97]"
   >
-    <div className="relative w-full h-40 sm:h-44">
+    <div className="relative w-full h-40 sm:h-44 overflow-hidden">
       {decorative ? (
         decorative
       ) : (
@@ -149,11 +149,11 @@ const ContinueCreatingCard = ({
       tabIndex={0}
       className="bg-zinc-900/40 border border-white/[0.06] hover:border-white/[0.12] rounded-xl sm:rounded-2xl overflow-hidden flex flex-col group cursor-pointer h-full min-h-[230px] sm:min-h-[250px] transition-all duration-300 hover:bg-zinc-900/60 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-brand-primary-rgb))]/50 focus:ring-offset-2 focus:ring-offset-zinc-950 touch-manipulation active:scale-[0.97]"
     >
-      <div className="relative w-full h-40 sm:h-44 bg-zinc-900/70 overflow-hidden">
+      <div className="relative w-full h-40 sm:h-44 bg-zinc-900/70 overflow-hidden flex items-center justify-center">
         <img
-          src="/ContinueCreating.jpeg"
+          src="/ContinueCreating.png"
           alt=""
-          className="w-full h-full object-cover object-center opacity-45 group-hover:opacity-60 transition-opacity duration-300"
+          className="w-full h-full object-contain opacity-45 group-hover:opacity-60 transition-opacity duration-300"
           loading="lazy"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/25 to-transparent" />
@@ -464,11 +464,11 @@ export const MainGrid = ({ onNavigate }: MainGridProps) => {
             icon={Scissors}
             hoverColorClass="group-hover:bg-[rgb(var(--color-brand-primary-rgb))]/20 group-hover:text-[rgb(var(--color-brand-primary-rgb))]"
             decorative={(
-              <div className="absolute inset-0 opacity-45 group-hover:opacity-60 transition-opacity duration-300">
+              <div className="absolute inset-0 opacity-45 group-hover:opacity-60 transition-opacity duration-300 overflow-hidden flex items-center justify-center bg-zinc-900/50">
                 <img
                   src="/Edit a Video.png"
                   alt=""
-                  className="w-full h-full object-cover object-center"
+                  className="w-full h-full object-contain"
                   loading="lazy"
                 />
               </div>

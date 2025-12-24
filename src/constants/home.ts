@@ -8,7 +8,6 @@ import {
   Mic2,
   Image as ImageIcon,
   Scissors,
-  Eye,
   Captions,
   Hash,
   Eraser,
@@ -25,7 +24,6 @@ export type FeatureId =
   | 'auto-clipping'
   | 'voice-clone'
   | 'video-transcriber'
-  | 'streamer-blur'
   | 'quick-subtitles'
   | 'reddit-video'
   | 'veo3-video'
@@ -39,11 +37,10 @@ export type FeatureId =
 export const FEATURE_BACKGROUND_IMAGES: Record<FeatureId, string> = {
   'text-story': '/Create Text Story.png',
   'story-video': '/story-video.webp',
-  'split-screen': '/split-screen.webp',
-  'auto-clipping': '/auto-clipping-new-CjrCXG6L.webp',
+  'split-screen': '/split-screen.png',
+  'auto-clipping': '/auto-clipping-new-CjrCXG6L.png',
   'voice-clone': '/generate-voice-new-zhj6yAo5.webp',
   'video-transcriber': '/enhance-scripts-new-DdNbBHAJ.webp',
-  'streamer-blur': '/blur.png',
   'quick-subtitles': '/Sub.png',
   'reddit-video': '/reddit.jpg',
   'veo3-video': '/story-video.webp',
@@ -52,7 +49,7 @@ export const FEATURE_BACKGROUND_IMAGES: Record<FeatureId, string> = {
   'video-compressor': '/Edit a Video.png',
   'audio-balancer': '/vocal-remover.jpg',
   'speech-enhancer': '/enhance-scripts-new-DdNbBHAJ.webp',
-  'video-ranking': '/video-ranking-new-DOzGDFPU.webp',
+  'video-ranking': '/video-ranking-new-DOzGDFPU.png',
 };
 
 export const FEATURE_IMAGE_SCALE: Partial<Record<FeatureId, number>> = {
@@ -88,7 +85,6 @@ export const FULL_VIDEO_TOOLS: CreateOption[] = [
   { icon: Trophy, labelKey: 'home.videoRanking', view: 'video-ranking', color: 'text-yellow-400', descriptionKey: 'home.videoRankingDesc' },
   { icon: Zap, labelKey: 'home.autoClipping', view: 'auto-clipping', color: 'text-pink-400', descriptionKey: 'home.autoClippingDesc' },
   { icon: SplitSquareVertical, labelKey: 'home.splitScreen', view: 'split-screen', color: 'text-cyan-400', descriptionKey: 'home.splitScreenDesc' },
-  { icon: Eye, labelKey: 'home.streamerBlur', view: 'streamer-blur', color: 'text-emerald-400', descriptionKey: 'home.streamerBlurDesc' },
   { icon: Hash, labelKey: 'home.redditVideos', view: 'reddit-video', color: 'text-orange-500', descriptionKey: 'home.redditVideosDesc' },
 ];
 
@@ -113,7 +109,6 @@ export const viewTypeToFeatureId = (view: string): FeatureId | null => {
     'auto-clipping',
     'voice-clone',
     'video-transcriber',
-    'streamer-blur',
     'quick-subtitles',
     'reddit-video',
     'veo3-video',

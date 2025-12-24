@@ -28,7 +28,6 @@ export const VIEW_PATHS: Record<ViewType, string> = {
   'download-instagram': '/download-instagram',
   'download-tiktok': '/download-tiktok',
   'download-youtube': '/download-youtube',
-  'streamer-blur': '/streamer-blur',
   'quick-subtitles': '/quick-subtitles',
   'reddit-video': '/reddit-video',
   'background-remover': '/background-remover',

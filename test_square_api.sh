@@ -30,3 +30,4 @@ echo "✅ If you see locations and plans above, your Square credentials work!"
 echo "❌ If you see errors, check your Access Token and API URL"
 
 
+

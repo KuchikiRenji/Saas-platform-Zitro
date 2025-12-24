@@ -56,3 +56,4 @@ Write-Host "✅ If you see locations and plans above, your Square credentials wo
 Write-Host "❌ If you see errors, check your Access Token and API URL" -ForegroundColor Red
 
 
+

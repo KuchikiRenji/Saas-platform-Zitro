@@ -79,3 +79,4 @@ WHERE tablename = 'users_profile';
 -- This should work for authenticated users:
 -- INSERT INTO users_profile (id, display_name) VALUES (auth.uid(), 'Test User');
 
+

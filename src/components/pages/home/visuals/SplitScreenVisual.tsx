@@ -7,12 +7,12 @@ export const SplitScreenVisual = () => (
       </div>
       <div className="h-1/2 bg-zinc-800 relative overflow-hidden">
         <div className="absolute inset-0 bg-gradient-to-b from-transparent to-black/30 z-10" />
-        <img src="/split-screen.webp" alt="Split screen top" className="w-full h-full object-cover" loading="lazy" />
+        <img src="/split-screen.png" alt="Split screen top" className="w-full h-full object-cover" loading="lazy" />
       </div>
       <div className="h-1 bg-gradient-to-r from-cyan-400 via-cyan-500 to-cyan-400 w-full z-10 animate-pulse shadow-lg shadow-cyan-500/50" />
       <div className="h-1/2 bg-zinc-900 relative overflow-hidden">
         <div className="absolute inset-0 bg-gradient-to-t from-transparent to-black/30 z-10" />
-        <img src="/split-screen.webp" alt="Split screen bottom" className="w-full h-full object-cover" loading="lazy" />
+        <img src="/split-screen.png" alt="Split screen bottom" className="w-full h-full object-cover" loading="lazy" />
       </div>
     </div>
   </div>

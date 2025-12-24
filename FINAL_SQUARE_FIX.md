@@ -123,3 +123,4 @@ If Square Dashboard doesn't let you set STATIC pricing, or if this is taking too
 Just say "Switch to Stripe" and I'll do it all for you.
 
 
+

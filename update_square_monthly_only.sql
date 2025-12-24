@@ -48,3 +48,4 @@ ORDER BY price_monthly;
 -- Expected result: 3 rows with monthly_plan_id populated and annual_plan_id = NULL
 
 
+

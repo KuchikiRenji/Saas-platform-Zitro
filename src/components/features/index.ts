@@ -7,7 +7,6 @@ export { AutoClipping } from './autoclipping';
 export { VoiceClone } from './voiceclone';
 export { VideoTranscriber } from './transcriber';
 export { VideoDownloader } from './downloader';
-export { StreamerBlur } from './streamerblur';
 export { QuickSubtitles } from './quicksubtitles';
 export { RedditVideo } from './redditvideo';
 export { BackgroundRemover } from './backgroundremover';

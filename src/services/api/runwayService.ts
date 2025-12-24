@@ -22,7 +22,10 @@ const POLLING_INTERVAL = 2000;
 const MAX_ATTEMPTS = 60; 
 
 export const runwayService = {
-  async generateVideo(request: RunwayGenerateRequest): Promise<string> {
+  async generateVideo(
+    request: RunwayGenerateRequest,
+    onProgress?: (progress: number) => void
+  ): Promise<string> {
     const ratioMap = {
       '16:9': '1280:720',
       '9:16': '720:1280',
@@ -150,7 +153,16 @@ export const runwayService = {
         method: 'GET'
       });
 
+      // Update progress if available and callback provided
+      if (onProgress && statusData.progress !== undefined) {
+        // Map backend progress (0-100) to our range (56-100)
+        // Backend progress 0% = our 56%, backend progress 100% = our 100%
+        const mappedProgress = 56 + (statusData.progress * 0.44); // 44% range from 56% to 100%
+        onProgress(mappedProgress);
+      }
+
       if (statusData.status === 'SUCCEEDED' && statusData.output?.[0]) {
+        if (onProgress) onProgress(100);
         return statusData.output[0];
       }
 

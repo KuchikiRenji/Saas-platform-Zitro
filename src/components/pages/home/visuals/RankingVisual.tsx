@@ -2,7 +2,7 @@ export const RankingVisual = () => (
   <div className="absolute inset-0 flex items-center justify-center p-4">
     <div className="absolute inset-0 z-10">
       <img
-        src="/video-ranking-new-DOzGDFPU.webp"
+        src="/video-ranking-new-DOzGDFPU.png"
         alt="Video ranking background"
         className="w-full h-full object-cover opacity-60"
       />

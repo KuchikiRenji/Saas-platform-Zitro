@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { ArrowLeft, ChevronRight, CheckCircle, Download, Plus } from 'lucide-react';
-import { ProgressOverlay } from '../../shared/ProgressOverlay';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { usePaywall } from '../../../hooks/usePaywall';
 import { RankingConfig, VideoSource, RichTextFormat } from './types';
@@ -149,11 +148,24 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
   }, []);
   const handleGenerate = useCallback(async () => {
     const exportVideos = config.videos.filter((v) => v.file);
-    if (exportVideos.length === 0) return;
-    if (!requireSubscription('Video Ranking')) return;
+    if (exportVideos.length === 0) {
+      return;
+    }
+    if (!requireSubscription('Video Ranking')) {
+      return;
+    }
+    
+    // Start loading screen immediately - show for 5 seconds minimum
     setIsGenerating(true);
     setGenerationProgress(0);
     setExportedBlob(null);
+    
+    // Track start time to ensure minimum 5 second display
+    const startTime = Date.now();
+    const minDisplayTime = 5000; // 5 seconds
+    
+    // Force a small delay to ensure React state update is visible
+    await new Promise(resolve => setTimeout(resolve, 50));
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
     canvas.height = 1920;
@@ -260,9 +272,23 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         }
       });
       setExportedBlob(blob);
+      
+      // Ensure loading screen shows for at least 5 seconds
+      const elapsedTime = Date.now() - startTime;
+      const remainingTime = Math.max(0, minDisplayTime - elapsedTime);
+      if (remainingTime > 0) {
+        await new Promise(resolve => setTimeout(resolve, remainingTime));
+      }
+      
       setIsGenerating(false);
       setIsGenerated(true);
     } catch {
+      // Ensure loading screen shows for at least 5 seconds even on error
+      const elapsedTime = Date.now() - startTime;
+      const remainingTime = Math.max(0, minDisplayTime - elapsedTime);
+      if (remainingTime > 0) {
+        await new Promise(resolve => setTimeout(resolve, remainingTime));
+      }
       setIsGenerating(false);
     }
   }, [videosWithSrc, config, textFormat, titlePosition]);
@@ -306,10 +332,20 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         </button>
       </header>
       {isGenerating && (
-        <ProgressOverlay
-          title={t('videoRanking.generating')}
-          progress={generationProgress}
-        />
+        <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-[9999] flex items-center justify-center">
+          <div className="relative flex items-center justify-center">
+            {/* Logo with Z */}
+            <div className="relative w-20 h-20 flex items-center justify-center">
+              <img 
+                src="/678.svg" 
+                alt="Zitro" 
+                className="w-20 h-20 object-contain"
+              />
+              {/* Subtle rotating border */}
+              <div className="absolute inset-0 w-20 h-20 rounded-full border-2 border-transparent border-t-blue-500/40 animate-spin" style={{ animationDuration: '3s' }} />
+            </div>
+          </div>
+        </div>
       )}
       {isGenerated && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 safe-area-all">
