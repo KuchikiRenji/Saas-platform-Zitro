@@ -103,8 +103,19 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
     let step = 0;
     generationRef.current = setInterval(() => {
       step++;
-      setCurrentStep(step);
-      setGenerationProgress(Math.min((step / GENERATION_STEPS) * 90, 90));
+      // Cap step at GENERATION_STEPS to prevent exceeding the limit
+      const cappedStep = Math.min(step, GENERATION_STEPS);
+      setCurrentStep(cappedStep);
+      const progress = Math.min((cappedStep / GENERATION_STEPS) * 90, 90);
+      setGenerationProgress(progress);
+      
+      // Stop interval when we reach 90% or GENERATION_STEPS
+      if (cappedStep >= GENERATION_STEPS || progress >= 90) {
+        if (generationRef.current) {
+          clearInterval(generationRef.current);
+          generationRef.current = null;
+        }
+      }
     }, 500);
 
     try {
@@ -114,6 +125,11 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
       const enhancedPrompt = `${prompt}. Style: ${style}. Keywords: ${styleWords}. ${negativePrompt ? `Avoid: ${negativePrompt}` : ''}`;
 
       console.log('🚀 Starting image generation...');
+      // Stop the interval before starting API call
+      if (generationRef.current) {
+        clearInterval(generationRef.current);
+        generationRef.current = null;
+      }
       setGenerationProgress(85); // Update progress when API call starts
       
       const response = await imageService.generateImage({
@@ -335,7 +351,7 @@ export const CreateImage = ({ onBack }: CreateImageProps) => {
             <div className="space-y-2 animate-fade-in">
               <div className="flex justify-between text-xs text-zinc-400">
                 <span>{getProgressPhase()}</span>
-                <span>{currentStep}/{GENERATION_STEPS}</span>
+                <span>{Math.min(currentStep, GENERATION_STEPS)}/{GENERATION_STEPS}</span>
               </div>
               <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
                 <div 

@@ -67,3 +67,4 @@ Write-Host "Your current Location ID: LKXHQZGTCYFT4" -ForegroundColor Yellow
 Write-Host "Check which environment it belongs to above." -ForegroundColor Yellow
 
 
+

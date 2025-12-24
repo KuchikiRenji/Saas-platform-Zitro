@@ -36,7 +36,6 @@ export type ViewType =
   | 'download-instagram'
   | 'download-tiktok'
   | 'download-youtube'
-  | 'streamer-blur'
   | 'quick-subtitles'
   | 'reddit-video'
   | 'background-remover'

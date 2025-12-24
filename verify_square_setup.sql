@@ -11,3 +11,4 @@ WHERE is_active = true;
 -- Compare this with your Square Dashboard → Subscriptions → Plans
 
 
+

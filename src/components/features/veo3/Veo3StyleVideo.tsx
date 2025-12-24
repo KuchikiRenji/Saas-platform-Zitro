@@ -35,6 +35,7 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [generationProgress, setGenerationProgress] = useState(0);
+  const [backendProgress, setBackendProgress] = useState<number | null>(null);
   const progressIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -46,10 +47,11 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
     };
   }, [generatedVideoUrl]);
 
-  // Progress simulation during generation
+  // Progress simulation during generation - animate from 0% to 56%
   useEffect(() => {
     if (isGenerating) {
       setGenerationProgress(0);
+      setBackendProgress(null);
       // Simulate progress over 5 seconds, reaching 56%
       const duration = 5000; // 5 seconds
       const targetProgress = 56; // Progress up to 56%
@@ -59,7 +61,7 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
       progressIntervalRef.current = setInterval(() => {
         setGenerationProgress((prev) => {
           if (prev >= targetProgress) {
-            // Stop at 56% and wait for actual completion
+            // Stop at 56% and wait for backend progress
             if (progressIntervalRef.current) {
               clearInterval(progressIntervalRef.current);
               progressIntervalRef.current = null;
@@ -78,6 +80,7 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
       const currentProgress = generationProgress;
       if (currentProgress !== 100) {
         setGenerationProgress(0);
+        setBackendProgress(null);
       }
     }
 
@@ -87,6 +90,14 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
       }
     };
   }, [isGenerating]);
+
+  // Use backend progress after 56% is reached
+  useEffect(() => {
+    if (backendProgress !== null && generationProgress >= 56) {
+      // Backend progress is already mapped to 56-100% range in the service
+      setGenerationProgress(backendProgress);
+    }
+  }, [backendProgress, generationProgress]);
 
   const handleGenerate = useCallback(async () => {
     if (!prompt.trim()) {
@@ -118,6 +129,7 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
     setIsGenerating(true);
     setError(null);
     setGenerationProgress(0);
+    setBackendProgress(null);
     
     try {
       const videoUrl = await runwayService.generateVideo({
@@ -126,10 +138,16 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
         seconds: durationSeconds,
         aspect_ratio: aspectRatio,
         style: 'cinematic'
+      }, (progress) => {
+        // Backend progress callback - map backend progress (0-100) to our range (56-100)
+        // This will only be called after we've reached 56%
+        setBackendProgress(progress);
       });
       
-      // Set progress to 95% while downloading
-      setGenerationProgress(95);
+      // Set progress to 95% while downloading (if not already higher from backend)
+      if (generationProgress < 95) {
+        setGenerationProgress(95);
+      }
       
       const res = await fetch(videoUrl);
       if (!res.ok) throw new Error('Failed to download generated video');
@@ -138,6 +156,7 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
       
       // Complete progress
       setGenerationProgress(100);
+      setBackendProgress(100);
       
       // Wait a moment to show 100% before completing
       await new Promise(resolve => setTimeout(resolve, 500));
@@ -149,7 +168,10 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
     } finally {
       setIsGenerating(false);
       // Reset progress after a brief delay to show completion
-      setTimeout(() => setGenerationProgress(0), 1000);
+      setTimeout(() => {
+        setGenerationProgress(0);
+        setBackendProgress(null);
+      }, 1000);
     }
   }, [prompt, generatedVideoUrl, t, model, durationSeconds, aspectRatio, user, session, checkCanAfford, navigateToPricing]);
 

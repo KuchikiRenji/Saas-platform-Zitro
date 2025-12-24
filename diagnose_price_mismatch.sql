@@ -23,3 +23,4 @@ ORDER BY price_monthly;
 -- Check which Square plan ID corresponds to which price:
 -- You may need to check Square Dashboard to see what price each Square plan ID has
 
+

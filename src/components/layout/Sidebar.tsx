@@ -30,7 +30,6 @@ const EDITOR_VIEWS: ViewType[] = [
   'create-story',
   'create-image',
   'video-transcriber',
-  'streamer-blur',
   'quick-subtitles',
   'reddit-video',
   'background-remover',

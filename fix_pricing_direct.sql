@@ -109,3 +109,4 @@ ORDER BY price_monthly;
 -- Pro: CA$49.99 (4999 cents)
 -- Premium: CA$89.99 (8999 cents)
 
+

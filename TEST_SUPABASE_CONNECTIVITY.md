@@ -305,3 +305,4 @@ VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 3. **If errors found**, check the "Common Issues" section above
 4. **Share results** for further help
 
+

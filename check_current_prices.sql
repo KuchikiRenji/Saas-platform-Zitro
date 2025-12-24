@@ -17,3 +17,4 @@ ORDER BY price_monthly;
 -- 2. How many plans exist
 -- 3. The exact names of the plans (to match them correctly)
 
+

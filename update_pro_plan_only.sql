@@ -28,3 +28,4 @@ ORDER BY price_monthly;
 -- Expected result: Only Pro plan with is_active=true and plan_id populated
 
 
+

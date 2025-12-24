@@ -10,7 +10,6 @@ export const FeaturesComparisonSection = () => {
     { key: 'fakeTextsVideo', beginner: false, pro: true, premium: false },
     { key: 'redditVideo', beginner: false, pro: true, premium: false },
     { key: 'splitScreenVideo', beginner: false, pro: true, premium: false },
-    { key: 'streamerBlurVideo', beginner: false, pro: true, premium: false },
     { key: 'quickSubtitlesVideo', beginner: false, pro: true, premium: false },
   ];
 

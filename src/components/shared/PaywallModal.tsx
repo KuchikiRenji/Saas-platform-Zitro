@@ -35,7 +35,6 @@ export const PaywallModal: React.FC = () => {
     if (!featureName) return defaultFeatures;
 
     const featureKeyMap: Record<string, string> = {
-      'Streamer Blur': 'streamerBlur',
       'Quick Subtitles': 'quickSubtitles',
       'Background Remover': 'backgroundRemover',
       'Vocal Remover': 'vocalRemover',

@@ -19,3 +19,4 @@ ORDER BY price_monthly;
 
 -- If Pro shows $69.99 (6999 cents), that's the problem!
 
+

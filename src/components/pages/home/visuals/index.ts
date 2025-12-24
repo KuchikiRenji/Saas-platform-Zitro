@@ -7,6 +7,5 @@ export { ConversationVisual } from './ConversationVisual';
 export { AutoClippingVisual } from './AutoClippingVisual';
 export { VoiceCloneVisual } from './VoiceCloneVisual';
 export { VideoTranscriberVisual } from './VideoTranscriberVisual';
-export { StreamerBlurVisual } from './StreamerBlurVisual';
 export { QuickSubtitlesVisual } from './QuickSubtitlesVisual';
 export { RedditVideoVisual } from './RedditVideoVisual';
