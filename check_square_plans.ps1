@@ -26,8 +26,7 @@ try {
         Write-Host "SUCCESS: Found $($response.objects.Count) subscription plan(s)" -ForegroundColor Green
         Write-Host ""
         Write-Host "================================================" -ForegroundColor DarkGray
-        Write-Host ""
-        
+        Wri
         foreach ($obj in $response.objects) {
             $plan = $obj.subscription_plan_data
             Write-Host "PLAN: $($plan.name)" -ForegroundColor Yellow

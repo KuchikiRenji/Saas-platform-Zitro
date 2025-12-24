@@ -33,89 +33,135 @@ export function useAuth() {
   // Clear all existing sessions and user data before new login
   const clearExistingSessions = useCallback(async () => {
     try {
-      // First, sign out any existing session (this is the most important step)
+      console.log('🧹 Starting session cleanup...');
+      
+      // Step 1: Sign out any existing session
       try {
         const { data: { session: existingSession } } = await supabase.auth.getSession();
         if (existingSession) {
-          // Sign out existing session first
-          await supabase.auth.signOut();
-          // Wait a bit to ensure sign out completes
-          await new Promise(resolve => setTimeout(resolve, 100));
-        }
-      } catch (err) {
-        // If signOut fails, try to clear storage anyway
-        console.warn('Sign out failed, clearing storage:', err);
-      }
-      
-      // Clear localStorage - do this synchronously
-      try {
-        const keysToRemove: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && (
-            key.startsWith('sb-') || 
-            key.includes('supabase') || 
-            key.includes('auth') ||
-            key.includes('user') ||
-            key.includes('profile') ||
-            key.includes('credits') ||
-            key.includes('subscription')
-          )) {
-            keysToRemove.push(key);
-          }
-        }
-        keysToRemove.forEach(key => {
-          try {
-            localStorage.removeItem(key);
-          } catch (e) {
-            // Ignore individual removal errors
-          }
-        });
-      } catch (err) {
-        // Ignore localStorage errors
-      }
-      
-      // Clear sessionStorage
-      try {
-        const sessionKeysToRemove: string[] = [];
-        for (let i = 0; i < sessionStorage.length; i++) {
-          const key = sessionStorage.key(i);
-          if (key && (
-            key.includes('auth') || 
-            key.includes('token') || 
-            key.includes('session') ||
-            key.includes('user') ||
-            key.includes('profile') ||
-            key === 'zitro_sid'
-          )) {
-            sessionKeysToRemove.push(key);
-          }
-        }
-        sessionKeysToRemove.forEach(key => {
-          try {
-            sessionStorage.removeItem(key);
-          } catch (e) {
-            // Ignore individual removal errors
-          }
-        });
-      } catch (err) {
-        // Ignore sessionStorage errors
-      }
-      
-      // Verify session is cleared
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session) {
-          // If session still exists, try one more time
+          console.log('🔐 Signing out existing session...');
           await supabase.auth.signOut();
           await new Promise(resolve => setTimeout(resolve, 200));
         }
       } catch (err) {
-        // Ignore verification errors
+        console.warn('⚠️ Sign out failed, continuing with storage clear:', err);
+      }
+      
+      // Step 2: Clear ALL localStorage keys - very aggressive
+      try {
+        console.log('🗑️ Clearing localStorage...');
+        const allLocalKeys = Object.keys(localStorage);
+        let clearedCount = 0;
+        
+        allLocalKeys.forEach(key => {
+          if (key) {
+            const lowerKey = key.toLowerCase();
+            // Very broad matching to catch all possible auth-related keys
+            if (
+              key.startsWith('sb-') || 
+              lowerKey.includes('supabase') || 
+              lowerKey.includes('auth') ||
+              lowerKey.includes('token') ||
+              lowerKey.includes('session') ||
+              lowerKey.includes('user') ||
+              lowerKey.includes('profile') ||
+              lowerKey.includes('credits') ||
+              lowerKey.includes('subscription') ||
+              key.includes('edmmbwiifjmruhzvlgnh') ||
+              key.includes('zitro')
+            ) {
+              try {
+                localStorage.removeItem(key);
+                clearedCount++;
+              } catch (e) {
+                // Ignore individual errors
+              }
+            }
+          }
+        });
+        console.log(`✅ Cleared ${clearedCount} localStorage keys`);
+        
+        // Force clear known Supabase patterns
+        const supabasePatterns = [
+          'sb-edmmbwiifjmruhzvlgnh-auth-token',
+          'sb-edmmbwiifjmruhzvlgnh-auth-token-code-verifier',
+          'supabase.auth.token',
+        ];
+        supabasePatterns.forEach(pattern => {
+          try {
+            if (localStorage.getItem(pattern)) {
+              localStorage.removeItem(pattern);
+              console.log(`✅ Cleared pattern: ${pattern}`);
+            }
+          } catch (e) {
+            // Ignore
+          }
+        });
+      } catch (err) {
+        console.warn('⚠️ localStorage clear error:', err);
+      }
+      
+      // Step 3: Clear sessionStorage
+      try {
+        console.log('🗑️ Clearing sessionStorage...');
+        const allSessionKeys = Object.keys(sessionStorage);
+        let clearedCount = 0;
+        
+        allSessionKeys.forEach(key => {
+          if (key) {
+            const lowerKey = key.toLowerCase();
+            if (
+              lowerKey.includes('auth') || 
+              lowerKey.includes('token') || 
+              lowerKey.includes('session') ||
+              lowerKey.includes('user') ||
+              lowerKey.includes('profile') ||
+              key === 'zitro_sid' ||
+              key.startsWith('sb-')
+            ) {
+              try {
+                sessionStorage.removeItem(key);
+                clearedCount++;
+              } catch (e) {
+                // Ignore
+              }
+            }
+          }
+        });
+        console.log(`✅ Cleared ${clearedCount} sessionStorage keys`);
+      } catch (err) {
+        console.warn('⚠️ sessionStorage clear error:', err);
+      }
+      
+      // Step 4: Verify and force clear if needed
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session) {
+          console.log('⚠️ Session still exists, forcing clear...');
+          await supabase.auth.signOut();
+          // Clear all Supabase keys one more time
+          const allKeys = Object.keys(localStorage);
+          allKeys.forEach(key => {
+            if (key.startsWith('sb-') || 
+                key.toLowerCase().includes('supabase') || 
+                key.toLowerCase().includes('auth') || 
+                key.toLowerCase().includes('token')) {
+              try {
+                localStorage.removeItem(key);
+              } catch (e) {
+                // Ignore
+              }
+            }
+          });
+          await new Promise(resolve => setTimeout(resolve, 300));
+        } else {
+          console.log('✅ Session successfully cleared');
+        }
+      } catch (err) {
+        console.warn('⚠️ Verification error:', err);
       }
     } catch (err) {
-      // Non-blocking - proceed with login even if cleanup fails
-      console.warn('Session cleanup warning:', err);
+      console.error('❌ Session cleanup error:', err);
     }
   }, []);
 
@@ -174,31 +220,56 @@ export function useAuth() {
 
     const initializeAuth = async () => {
       try {
+        // Check if there's a valid session
         const { data: { session }, error } = await supabase.auth.getSession();
         
         if (!isMounted) return;
 
         if (error) {
+          console.log('⚠️ Session check error on init:', error.message);
+          // Clear any stale data
+          try {
+            await supabase.auth.signOut();
+          } catch (e) {
+            // Ignore
+          }
           setState({ user: null, profile: null, session: null, loading: false, error });
           return;
         }
 
         if (session?.user) {
-          const profile = await fetchProfile(session.user.id);
-          if (!isMounted) return;
-          
-          setState({
-            user: session.user,
-            profile,
-            session,
-            loading: false,
-            error: null,
-          });
+          // Validate the session token
+          try {
+            const { data: { user }, error: userError } = await supabase.auth.getUser(session.access_token);
+            if (userError || !user) {
+              console.log('⚠️ Invalid session token, clearing...');
+              await supabase.auth.signOut();
+              setState({ user: null, profile: null, session: null, loading: false, error: null });
+              return;
+            }
+            
+            // Session is valid, fetch profile
+            const profile = await fetchProfile(session.user.id);
+            if (!isMounted) return;
+            
+            setState({
+              user: session.user,
+              profile,
+              session,
+              loading: false,
+              error: null,
+            });
+          } catch (validateErr) {
+            console.warn('⚠️ Session validation failed:', validateErr);
+            await supabase.auth.signOut();
+            setState({ user: null, profile: null, session: null, loading: false, error: null });
+          }
         } else {
           setState({ user: null, profile: null, session: null, loading: false, error: null });
         }
       } catch (err) {
         if (!isMounted) return;
+        console.error('❌ Auth initialization error:', err);
         setState({ 
           user: null, 
           profile: null, 
@@ -287,32 +358,56 @@ export function useAuth() {
   }, [fetchProfile]);
 
   const signInWithEmail = useCallback(async (email: string, password: string) => {
+    console.log('🔐 signInWithEmail called with email:', email);
     setState(prev => ({ ...prev, loading: true, error: null }));
     
     try {
       // Clear existing sessions before signing in - ensure it completes
+      console.log('🧹 Clearing existing sessions...');
       await clearExistingSessions();
       
       // Double-check session is cleared
       const { data: { session: checkSession } } = await supabase.auth.getSession();
       if (checkSession) {
+        console.log('⚠️ Session still exists after clear, forcing sign out...');
         // Force clear one more time
         await supabase.auth.signOut();
-        await new Promise(resolve => setTimeout(resolve, 150));
+        // Clear localStorage one more time
+        const allKeys = Object.keys(localStorage);
+        allKeys.forEach(key => {
+          if (key.startsWith('sb-') || 
+              key.toLowerCase().includes('supabase') || 
+              key.toLowerCase().includes('auth') ||
+              key.toLowerCase().includes('token')) {
+            try {
+              localStorage.removeItem(key);
+            } catch (e) {
+              // Ignore
+            }
+          }
+        });
+        await new Promise(resolve => setTimeout(resolve, 200));
+      } else {
+        console.log('✅ Session cleared successfully');
       }
       
+      console.log('📡 Attempting Supabase signInWithPassword...');
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
 
       if (error) {
+        console.error('❌ Sign in error:', error.message, error);
         setState(prev => ({ ...prev, error, loading: false }));
         return { error };
       }
 
       if (data?.user && data?.session) {
+        console.log('✅ Sign in successful, user:', data.user.id);
+        console.log('📦 Session token exists:', !!data.session.access_token);
         const profile = await fetchProfile(data.user.id);
+        console.log('👤 Profile fetched:', profile ? 'success' : 'failed');
         setState({
           user: data.user,
           profile,
@@ -320,12 +415,15 @@ export function useAuth() {
           loading: false,
           error: null,
         });
+        console.log('✅ State updated with user and session');
       } else {
+        console.warn('⚠️ Sign in response missing user or session');
         setState(prev => ({ ...prev, loading: false }));
       }
 
       return { data };
     } catch (err) {
+      console.error('❌ Sign in exception:', err);
       const error = err instanceof Error ? { message: err.message } as AuthError : { message: 'Sign in failed' } as AuthError;
       setState(prev => ({ ...prev, error, loading: false }));
       return { error };
