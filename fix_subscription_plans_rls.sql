@@ -53,3 +53,4 @@ ORDER BY price_monthly;
 -- Expected result: Should return 3 plans (Beginner, Pro, Premium)
 
 
+

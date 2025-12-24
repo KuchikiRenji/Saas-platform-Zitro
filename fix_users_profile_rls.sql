@@ -80,3 +80,4 @@ WHERE tablename = 'users_profile';
 -- INSERT INTO users_profile (id, display_name) VALUES (auth.uid(), 'Test User');
 
 
+
