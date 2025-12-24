@@ -38,9 +38,9 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
         
         // Sign out first
         await supabase.auth.signOut();
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await new Promise(resolve => setTimeout(resolve, 150));
         
-        // Clear storage
+        // Clear storage - more aggressive clearing
         ['localStorage', 'sessionStorage'].forEach(storageType => {
           try {
             const storage = storageType === 'localStorage' ? localStorage : sessionStorage;
@@ -48,17 +48,23 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
             
             for (let i = 0; i < storage.length; i++) {
               const key = storage.key(i);
-              if (key && (
-                key.startsWith('sb-') || 
-                key.includes('supabase') || 
-                key.includes('auth') ||
-                key.includes('user') ||
-                key.includes('profile') ||
-                key.includes('credits') ||
-                key.includes('subscription') ||
-                key === 'zitro_sid'
-              )) {
-                keysToRemove.push(key);
+              if (key) {
+                const lowerKey = key.toLowerCase();
+                if (
+                  key.startsWith('sb-') || 
+                  lowerKey.includes('supabase') || 
+                  lowerKey.includes('auth') ||
+                  lowerKey.includes('token') ||
+                  lowerKey.includes('session') ||
+                  lowerKey.includes('user') ||
+                  lowerKey.includes('profile') ||
+                  lowerKey.includes('credits') ||
+                  lowerKey.includes('subscription') ||
+                  key === 'zitro_sid' ||
+                  key.includes('edmmbwiifjmruhzvlgnh') // Supabase project reference
+                ) {
+                  keysToRemove.push(key);
+                }
               }
             }
             keysToRemove.forEach(key => {
@@ -68,17 +74,47 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
                 // Ignore individual errors
               }
             });
+            
+            // Force clear common Supabase patterns
+            if (storageType === 'localStorage') {
+              const supabasePatterns = [
+                'sb-edmmbwiifjmruhzvlgnh-auth-token',
+                'sb-edmmbwiifjmruhzvlgnh-auth-token-code-verifier',
+                'supabase.auth.token',
+              ];
+              supabasePatterns.forEach(pattern => {
+                try {
+                  localStorage.removeItem(pattern);
+                } catch (e) {
+                  // Ignore
+                }
+              });
+            }
           } catch (e) {
             // Ignore errors
           }
         });
         
-        // Verify session is cleared
+        // Verify session is cleared and do aggressive clear if needed
         const { data: { session: verifySession } } = await supabase.auth.getSession();
         if (verifySession && isMounted) {
           // Force clear one more time
           await supabase.auth.signOut();
-          await new Promise(resolve => setTimeout(resolve, 100));
+          // Clear all Supabase keys again
+          const allKeys = Object.keys(localStorage);
+          allKeys.forEach(key => {
+            if (key.startsWith('sb-') || 
+                key.toLowerCase().includes('supabase') || 
+                key.toLowerCase().includes('auth') ||
+                key.toLowerCase().includes('token')) {
+              try {
+                localStorage.removeItem(key);
+              } catch (e) {
+                // Ignore
+              }
+            }
+          });
+          await new Promise(resolve => setTimeout(resolve, 150));
         }
       } catch (err) {
         if (isMounted) {
@@ -134,12 +170,34 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
     setErrors({});
 
     try {
+      // Note: clearExistingSessions is already called inside signInWithEmail in useAuth.ts
+      // So we don't need to clear here - it would cause duplicate clearing
+      console.log('🔐 Attempting login...');
       const { data, error } = await signInWithEmail(email, password);
 
       if (error) {
         setIsLoading(false);
         const errorMessage = error.message || 'Login failed';
-        if (errorMessage.includes('Invalid login credentials') || errorMessage.includes('Invalid login')) {
+        console.error('❌ Login error:', errorMessage);
+        console.error('❌ Full error object:', error);
+        console.error('❌ Error code:', error.code || 'N/A');
+        
+        // Check if there's still a session or token after failed login
+        const { data: { session: errorSession } } = await supabase.auth.getSession();
+        const remainingKeys = Object.keys(localStorage).filter(key => 
+          key.startsWith('sb-') || key.toLowerCase().includes('auth') || key.toLowerCase().includes('token')
+        );
+        console.error('❌ After login error - Session exists:', !!errorSession, 'Remaining keys:', remainingKeys);
+        
+        // If it's a session/token related error, suggest clearing
+        if (errorMessage.includes('session') || 
+            errorMessage.includes('token') || 
+            errorMessage.includes('expired') ||
+            errorMessage.includes('invalid token')) {
+          setErrors({ 
+            general: 'Session error detected. Please try clearing your browser data or contact support if the issue persists.' 
+          });
+        } else if (errorMessage.includes('Invalid login credentials') || errorMessage.includes('Invalid login')) {
           setErrors({ general: t('auth.invalidCredentials') });
         } else if (errorMessage.includes('Email not confirmed') || errorMessage.includes('email_not_confirmed')) {
           setErrors({ general: t('auth.emailNotConfirmed') });
@@ -366,7 +424,7 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
             </button>
           </form>
 
-          <footer className="mt-6 pt-6 border-t border-[color-mix(in-srgb,var(--color-text-primary),10%_transparent)] text-center">
+          <footer className="mt-6 pt-6 border-t border-[color-mix(in-srgb,var(--color-text-primary),10%_transparent)] text-center space-y-3">
             <p className="text-sm text-[var(--color-text-secondary)]">
               {t('auth.noAccount')}{' '}
               <button
@@ -378,6 +436,220 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
                 {t('auth.signUp')}
               </button>
             </p>
+            <button
+              onClick={async () => {
+                console.log('🧹 Manual session clear requested...');
+                try {
+                  // Step 1: Sign out from Supabase (with timeout)
+                  console.log('Step 1: Signing out from Supabase...');
+                  try {
+                    const signOutPromise = supabase.auth.signOut();
+                    const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve('timeout'), 2000));
+                    const result = await Promise.race([signOutPromise, timeoutPromise]);
+                    if (result === 'timeout') {
+                      console.warn('  ⚠️ Sign out timed out after 2s, continuing anyway...');
+                    } else {
+                      console.log('  ✓ Sign out completed');
+                    }
+                  } catch (signOutErr) {
+                    console.warn('  ⚠️ Sign out error (continuing anyway):', signOutErr);
+                  }
+                  console.log('  → Proceeding to clear storage...');
+                  await new Promise(resolve => setTimeout(resolve, 100));
+                  
+                  // Step 2: Clear localStorage - use a more reliable method
+                  console.log('Step 2: Clearing localStorage...');
+                  console.log(`  → Current localStorage has ${localStorage.length} items`);
+                  const keysToRemove: string[] = [];
+                  
+                  // Get all keys first
+                  for (let i = 0; i < localStorage.length; i++) {
+                    const key = localStorage.key(i);
+                    if (key) {
+                      const lowerKey = key.toLowerCase();
+                      if (
+                        key.startsWith('sb-') || 
+                        lowerKey.includes('supabase') || 
+                        lowerKey.includes('auth') ||
+                        lowerKey.includes('token') ||
+                        lowerKey.includes('session') ||
+                        key.includes('edmmbwiifjmruhzvlgnh')
+                      ) {
+                        keysToRemove.push(key);
+                      }
+                    }
+                  }
+                  
+                  // Also check Object.keys as backup
+                  Object.keys(localStorage).forEach(key => {
+                    if (key.startsWith('sb-') || 
+                        key.toLowerCase().includes('supabase') || 
+                        key.toLowerCase().includes('auth') ||
+                        key.toLowerCase().includes('token') ||
+                        key.toLowerCase().includes('session') ||
+                        key.includes('edmmbwiifjmruhzvlgnh')) {
+                      if (!keysToRemove.includes(key)) {
+                        keysToRemove.push(key);
+                      }
+                    }
+                  });
+                  
+                  // Force add the specific token we know exists
+                  const knownTokenKey = 'sb-edmmbwiifjmruhzvlgnh-auth-token';
+                  if (!keysToRemove.includes(knownTokenKey)) {
+                    keysToRemove.push(knownTokenKey);
+                  }
+                  
+                  // Remove all keys
+                  let removedCount = 0;
+                  keysToRemove.forEach(key => {
+                    try {
+                      const hadValue = localStorage.getItem(key);
+                      localStorage.removeItem(key);
+                      removedCount++;
+                      console.log(`  ✓ Removed: ${key}${hadValue ? ' (had value)' : ''}`);
+                    } catch (e) {
+                      console.warn(`  ✗ Failed to remove: ${key}`, e);
+                    }
+                  });
+                  
+                  // Double-check: try to remove the known token directly
+                  try {
+                    if (localStorage.getItem(knownTokenKey)) {
+                      localStorage.removeItem(knownTokenKey);
+                      console.log(`  ✓ Force removed known token: ${knownTokenKey}`);
+                    }
+                  } catch (e) {
+                    console.warn(`  ✗ Could not remove known token:`, e);
+                  }
+                  
+                  console.log(`✅ Removed ${removedCount} keys from localStorage`);
+                  
+                  // Step 3: Clear sessionStorage
+                  console.log('Step 3: Clearing sessionStorage...');
+                  const sessionKeysToRemove: string[] = [];
+                  for (let i = 0; i < sessionStorage.length; i++) {
+                    const key = sessionStorage.key(i);
+                    if (key) {
+                      const lowerKey = key.toLowerCase();
+                      if (
+                        key.startsWith('sb-') || 
+                        lowerKey.includes('auth') ||
+                        lowerKey.includes('token') ||
+                        lowerKey.includes('session')
+                      ) {
+                        sessionKeysToRemove.push(key);
+                      }
+                    }
+                  }
+                  
+                  sessionKeysToRemove.forEach(key => {
+                    try {
+                      sessionStorage.removeItem(key);
+                      console.log(`  ✓ Removed from sessionStorage: ${key}`);
+                    } catch (e) {
+                      // Ignore
+                    }
+                  });
+                  console.log(`✅ Step 3 completed - Removed ${sessionKeysToRemove.length} keys from sessionStorage`);
+                  
+                  // Step 4: Verify and force clear if needed
+                  console.log('Step 4: Verifying session is cleared...');
+                  await new Promise(resolve => setTimeout(resolve, 200));
+                  
+                  // Add timeout to getSession to prevent hanging
+                  let session = null;
+                  try {
+                    const sessionPromise = supabase.auth.getSession();
+                    let timeoutResolved = false;
+                    const timeoutPromise = new Promise((resolve) => {
+                      setTimeout(() => {
+                        timeoutResolved = true;
+                        resolve({ data: { session: null }, timedOut: true });
+                      }, 2000);
+                    });
+                    const result: any = await Promise.race([sessionPromise, timeoutPromise]);
+                    if (result?.timedOut) {
+                      console.warn('  ⚠️ getSession timed out after 2s, assuming no session');
+                      session = null;
+                    } else {
+                      session = result?.data?.session || null;
+                      console.log('  ✓ Session check completed');
+                    }
+                  } catch (sessionErr) {
+                    console.warn('  ⚠️ getSession error (continuing anyway):', sessionErr);
+                    session = null;
+                  }
+                  
+                  // Get all remaining keys
+                  console.log('  → Checking for remaining keys...');
+                  const allRemainingKeys: string[] = [];
+                  for (let i = 0; i < localStorage.length; i++) {
+                    const key = localStorage.key(i);
+                    if (key && (key.startsWith('sb-') || 
+                        key.toLowerCase().includes('auth') || 
+                        key.toLowerCase().includes('token') ||
+                        key.toLowerCase().includes('supabase'))) {
+                      allRemainingKeys.push(key);
+                    }
+                  }
+                  
+                  console.log(`  → Found ${allRemainingKeys.length} remaining keys, session exists: ${!!session}`);
+                  
+                  if (session || allRemainingKeys.length > 0) {
+                    console.warn('⚠️ Some data still remains:', { 
+                      hasSession: !!session, 
+                      remainingKeys: allRemainingKeys,
+                      sessionUser: session?.user?.id 
+                    });
+                    
+                    // Force clear one more time
+                    if (session) {
+                      console.log('  → Force signing out again...');
+                      await supabase.auth.signOut();
+                      await new Promise(resolve => setTimeout(resolve, 200));
+                    }
+                    
+                    // Clear all remaining keys multiple times
+                    for (let attempt = 0; attempt < 3; attempt++) {
+                      allRemainingKeys.forEach(key => {
+                        try {
+                          localStorage.removeItem(key);
+                          console.log(`  ✓ Attempt ${attempt + 1}: Removed ${key}`);
+                        } catch (e) {
+                          console.warn(`  ✗ Attempt ${attempt + 1}: Failed to remove ${key}`, e);
+                        }
+                      });
+                      await new Promise(resolve => setTimeout(resolve, 100));
+                    }
+                    
+                    // Final check
+                    const finalCheck = Object.keys(localStorage).filter(key => 
+                      key.startsWith('sb-') || key.toLowerCase().includes('auth') || key.toLowerCase().includes('token')
+                    );
+                    if (finalCheck.length > 0) {
+                      console.error('❌ Still have keys after clearing:', finalCheck);
+                    } else {
+                      console.log('✅ All keys successfully removed');
+                    }
+                  } else {
+                    console.log('✅ All clear - no session or keys remaining');
+                  }
+                  
+                  console.log('✅ Manual clear completed');
+                  alert('Session cleared! Please refresh the page and try logging in again.');
+                  // Reload the page to ensure clean state
+                  window.location.reload();
+                } catch (err) {
+                  console.error('❌ Manual clear error:', err);
+                  alert('Failed to clear session. Please clear browser data manually (F12 → Application → Clear storage).');
+                }
+              }}
+              className="text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] underline transition-colors cursor-pointer"
+              type="button"
+            >
+              Clear Session Data
+            </button>
           </footer>
         </section>
       </main>
