@@ -61,37 +61,97 @@ export const RankingGraphics = ({ graphic, onChange }: RankingGraphicsProps) => 
         .ranking-graphics {
           background: linear-gradient(135deg, #1e1b26 0%, #0f0c14 100%);
           border: 1px solid rgba(236, 72, 153, 0.2);
-          border-radius: 24px;
+          border-radius: 20px;
           overflow: hidden;
           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+          max-width: 100%;
+          box-sizing: border-box;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-graphics {
+            border-radius: 22px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-graphics {
+            border-radius: 24px;
+          }
         }
 
         .ranking-header {
-          padding: 28px 24px;
+          padding: 16px;
           background: linear-gradient(90deg, rgba(236, 72, 153, 0.12) 0%, transparent 100%);
           border-bottom: 1px solid rgba(236, 72, 153, 0.15);
           display: flex;
           align-items: center;
           justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 12px;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-header {
+            padding: 20px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-header {
+            padding: 28px 24px;
+            flex-wrap: nowrap;
+          }
         }
 
         .ranking-header-left {
           display: flex;
           align-items: center;
-          gap: 18px;
+          gap: 12px;
+          flex: 1;
+          min-width: 0;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-header-left {
+            gap: 16px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-header-left {
+            gap: 18px;
+          }
         }
 
         .ranking-icon-display {
-          width: 66px;
-          height: 66px;
+          width: 44px;
+          height: 44px;
           display: flex;
           align-items: center;
           justify-center;
           background: linear-gradient(135deg, ${selectedStyle?.color || '#ec4899'} 0%, ${selectedStyle?.color || '#ec4899'}dd 100%);
-          border-radius: 20px;
+          border-radius: 12px;
           box-shadow: 0 10px 32px ${selectedStyle?.color || '#ec4899'}50;
           position: relative;
           overflow: hidden;
+          flex-shrink: 0;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-icon-display {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-icon-display {
+            width: 66px;
+            height: 66px;
+            border-radius: 20px;
+          }
         }
 
         .ranking-icon-shimmer {
@@ -104,6 +164,25 @@ export const RankingGraphics = ({ graphic, onChange }: RankingGraphicsProps) => 
           animation: shimmer-rotate 3s linear infinite;
         }
 
+        .ranking-icon-inner {
+          width: 24px;
+          height: 24px;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-icon-inner {
+            width: 28px;
+            height: 28px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-icon-inner {
+            width: 34px;
+            height: 34px;
+          }
+        }
+
         @keyframes shimmer-rotate {
           0% { transform: rotate(0deg) scale(1); opacity: 0.35; }
           50% { transform: rotate(180deg) scale(1.1); opacity: 0.5; }
@@ -112,27 +191,67 @@ export const RankingGraphics = ({ graphic, onChange }: RankingGraphicsProps) => 
 
         .ranking-header-info {
           flex: 1;
+          min-width: 0;
         }
 
         .ranking-title-main {
-          font-size: 22px;
+          font-size: 16px;
           font-weight: 900;
           color: #ffffff;
-          margin-bottom: 6px;
-          letter-spacing: -0.6px;
+          margin-bottom: 4px;
+          letter-spacing: -0.4px;
           text-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+          word-wrap: break-word;
+          overflow-wrap: break-word;
         }
 
         .ranking-subtitle {
-          font-size: 13px;
+          font-size: 11px;
           color: rgba(255, 255, 255, 0.5);
           font-weight: 600;
+          word-wrap: break-word;
+          overflow-wrap: break-word;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-title-main {
+            font-size: 18px;
+            margin-bottom: 5px;
+            letter-spacing: -0.5px;
+          }
+          .ranking-subtitle {
+            font-size: 12px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-title-main {
+            font-size: 22px;
+            margin-bottom: 6px;
+            letter-spacing: -0.6px;
+          }
+          .ranking-subtitle {
+            font-size: 13px;
+          }
         }
 
         .ranking-enable-toggle {
           display: flex;
           align-items: center;
-          gap: 14px;
+          gap: 10px;
+          flex-shrink: 0;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-enable-toggle {
+            gap: 12px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-enable-toggle {
+            gap: 14px;
+          }
         }
 
         .ranking-toggle-label {
@@ -187,10 +306,24 @@ export const RankingGraphics = ({ graphic, onChange }: RankingGraphicsProps) => 
         }
 
         .ranking-inner {
-          padding: 28px 24px;
+          padding: 16px;
           display: flex;
           flex-direction: column;
-          gap: 32px;
+          gap: 20px;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-inner {
+            padding: 20px;
+            gap: 24px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-inner {
+            padding: 28px 24px;
+            gap: 32px;
+          }
         }
 
         .ranking-section {
@@ -212,8 +345,22 @@ export const RankingGraphics = ({ graphic, onChange }: RankingGraphicsProps) => 
 
         .ranking-styles-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-          gap: 12px;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 8px;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-styles-grid {
+            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+            gap: 10px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-styles-grid {
+            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            gap: 12px;
+          }
         }
 
         .ranking-style-card {
@@ -258,16 +405,32 @@ export const RankingGraphics = ({ graphic, onChange }: RankingGraphicsProps) => 
         }
 
         .ranking-style-icon {
-          width: 48px;
-          height: 48px;
+          width: 40px;
+          height: 40px;
           display: flex;
           align-items: center;
           justify-center;
           background: rgba(255, 255, 255, 0.04);
-          border-radius: 12px;
+          border-radius: 10px;
           position: relative;
           z-index: 1;
           transition: all 0.3s ease;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-style-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 11px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-style-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+          }
         }
 
         .ranking-style-card.selected .ranking-style-icon {
@@ -292,11 +455,27 @@ export const RankingGraphics = ({ graphic, onChange }: RankingGraphicsProps) => 
         .ranking-controls {
           display: flex;
           flex-direction: column;
-          gap: 24px;
-          padding: 24px;
+          gap: 16px;
+          padding: 16px;
           background: rgba(0, 0, 0, 0.25);
           border: 1px solid rgba(255, 255, 255, 0.08);
-          border-radius: 18px;
+          border-radius: 14px;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-controls {
+            gap: 20px;
+            padding: 20px;
+            border-radius: 16px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-controls {
+            gap: 24px;
+            padding: 24px;
+            border-radius: 18px;
+          }
         }
 
         .ranking-control-row {
@@ -373,23 +552,45 @@ export const RankingGraphics = ({ graphic, onChange }: RankingGraphicsProps) => 
 
         .ranking-position-grid {
           display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 10px;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 8px;
+        }
+
+        @media (min-width: 375px) {
+          .ranking-position-grid {
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+          }
         }
 
         .ranking-position-btn {
-          padding: 16px 12px;
+          padding: 12px 8px;
           background: rgba(255, 255, 255, 0.03);
           border: 2px solid rgba(255, 255, 255, 0.08);
-          border-radius: 14px;
+          border-radius: 12px;
           cursor: pointer;
           transition: all 0.25s ease;
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 12px;
+          font-size: 11px;
           font-weight: 700;
           color: rgba(255, 255, 255, 0.5);
+        }
+
+        @media (min-width: 375px) {
+          .ranking-position-btn {
+            padding: 14px 10px;
+            border-radius: 13px;
+            font-size: 12px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .ranking-position-btn {
+            padding: 16px 12px;
+            border-radius: 14px;
+          }
         }
 
         .ranking-position-btn:hover {
@@ -464,10 +665,11 @@ export const RankingGraphics = ({ graphic, onChange }: RankingGraphicsProps) => 
             <div className="ranking-icon-shimmer" />
             {selectedStyle && (
               <selectedStyle.icon
-                size={34}
+                size={24}
                 color="#ffffff"
                 strokeWidth={2.5}
                 style={{ position: 'relative', zIndex: 1 }}
+                className="ranking-icon-inner"
               />
             )}
           </div>

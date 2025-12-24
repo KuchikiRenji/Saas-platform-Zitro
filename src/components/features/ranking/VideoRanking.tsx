@@ -305,22 +305,22 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
     }
   }, [exportedBlob]);
   return (
-    <div className="min-h-dvh min-h-screen bg-background text-white font-sans flex flex-col safe-area-inset-top">
-      <header className="min-h-16 bg-background border-b border-white/5 flex items-center justify-between px-4 sm:px-6 py-4 shrink-0 z-50">
-        <div className="flex items-center gap-4">
+    <div className="h-full bg-background text-white font-sans flex flex-col safe-area-inset-top overflow-hidden" style={{ height: '100%', maxHeight: '100vh' }}>
+      <header className="min-h-14 min-[375px]:min-h-16 bg-background border-b border-white/5 flex items-center justify-between px-3 min-[375px]:px-4 sm:px-6 py-3 min-[375px]:py-4 shrink-0 z-50">
+        <div className="flex items-center gap-3 min-[375px]:gap-4">
           <button
             onClick={onBack}
-            className="w-10 h-10 rounded-full bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 flex items-center justify-center transition-colors touch-target active:scale-95"
+            className="w-9 h-9 min-[375px]:w-10 min-[375px]:h-10 rounded-full bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 flex items-center justify-center transition-colors touch-target active:scale-95"
             type="button"
             aria-label={t('common.goBack')}
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={16} className="min-[375px]:w-[18px] min-[375px]:h-[18px]" />
           </button>
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center">
-              <span className="text-lg">🏆</span>
+          <div className="flex items-center gap-2 min-[375px]:gap-3">
+            <div className="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 rounded-lg bg-amber-500/20 flex items-center justify-center">
+              <span className="text-base min-[375px]:text-lg">🏆</span>
             </div>
-            <h1 className="text-lg sm:text-xl font-semibold text-white">Video Rankings</h1>
+            <h1 className="text-base min-[375px]:text-lg sm:text-xl font-semibold text-white">Video Rankings</h1>
           </div>
         </div>
         <button 
@@ -401,9 +401,9 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
           </div>
         </div>
       )}
-      <div className="flex-1 flex flex-col lg:flex-row">
-        <div className="flex-1 overflow-y-auto order-2 lg:order-1 overscroll-contain custom-scrollbar">
-          <div className="p-4 sm:p-6">
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        <div className="flex-1 overflow-y-auto order-2 lg:order-1 overscroll-contain custom-scrollbar momentum-scroll min-h-0 max-w-full" style={{ WebkitOverflowScrolling: 'touch', height: '100%' }}>
+          <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border">
             <RankingConfigPanel
               config={config}
               textFormat={textFormat}
@@ -419,7 +419,7 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
             />
           </div>
         </div>
-        <div className="w-full lg:w-[360px] border-b lg:border-b-0 lg:border-l border-white/5 overflow-hidden order-1 lg:order-2 h-[320px] sm:h-[400px] lg:h-auto shrink-0 bg-surface-darkest">
+        <div className="w-full lg:w-[360px] border-b lg:border-b-0 lg:border-l border-white/5 overflow-hidden order-1 lg:order-2 h-[240px] min-[375px]:h-[280px] sm:h-[400px] lg:h-auto shrink-0 bg-surface-darkest flex-shrink-0">
           <RankingPreview
             config={config}
             textFormat={textFormat}

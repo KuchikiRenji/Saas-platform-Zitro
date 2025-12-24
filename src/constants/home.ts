@@ -42,7 +42,7 @@ export const FEATURE_BACKGROUND_IMAGES: Record<FeatureId, string> = {
   'voice-clone': '/generate-voice-new-zhj6yAo5.webp',
   'video-transcriber': '/enhance-scripts-new-DdNbBHAJ.webp',
   'quick-subtitles': '/Sub.png',
-  'reddit-video': '/reddit.jpg',
+  'reddit-video': '/reddit.png',
   'veo3-video': '/story-video.webp',
   'background-remover': '/background-remover.jpg',
   'mp3-converter': '/vocal-remover.jpg',

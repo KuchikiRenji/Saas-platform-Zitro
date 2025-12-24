@@ -34,37 +34,51 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
       if (hasClearedSessionRef.current || !isMounted) return;
       
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session && isMounted) {
-          hasClearedSessionRef.current = true;
-          await supabase.auth.signOut();
-          
-          // Clear storage
-          ['localStorage', 'sessionStorage'].forEach(storageType => {
-            try {
-              const storage = storageType === 'localStorage' ? localStorage : sessionStorage;
-              const keysToRemove: string[] = [];
-              
-              for (let i = 0; i < storage.length; i++) {
-                const key = storage.key(i);
-                if (key && (
-                  key.startsWith('sb-') || 
-                  key.includes('supabase') || 
-                  key.includes('auth') ||
-                  key.includes('user') ||
-                  key.includes('profile') ||
-                  key.includes('credits') ||
-                  key.includes('subscription') ||
-                  key === 'zitro_sid'
-                )) {
-                  keysToRemove.push(key);
-                }
+        hasClearedSessionRef.current = true;
+        
+        // Sign out first
+        await supabase.auth.signOut();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        
+        // Clear storage
+        ['localStorage', 'sessionStorage'].forEach(storageType => {
+          try {
+            const storage = storageType === 'localStorage' ? localStorage : sessionStorage;
+            const keysToRemove: string[] = [];
+            
+            for (let i = 0; i < storage.length; i++) {
+              const key = storage.key(i);
+              if (key && (
+                key.startsWith('sb-') || 
+                key.includes('supabase') || 
+                key.includes('auth') ||
+                key.includes('user') ||
+                key.includes('profile') ||
+                key.includes('credits') ||
+                key.includes('subscription') ||
+                key === 'zitro_sid'
+              )) {
+                keysToRemove.push(key);
               }
-              keysToRemove.forEach(key => storage.removeItem(key));
-            } catch (e) {
-              // Ignore errors
             }
-          });
+            keysToRemove.forEach(key => {
+              try {
+                storage.removeItem(key);
+              } catch (e) {
+                // Ignore individual errors
+              }
+            });
+          } catch (e) {
+            // Ignore errors
+          }
+        });
+        
+        // Verify session is cleared
+        const { data: { session: verifySession } } = await supabase.auth.getSession();
+        if (verifySession && isMounted) {
+          // Force clear one more time
+          await supabase.auth.signOut();
+          await new Promise(resolve => setTimeout(resolve, 100));
         }
       } catch (err) {
         if (isMounted) {

@@ -33,7 +33,7 @@ export const RedditVideoPreview = ({
     : 0;
 
   const selectedBackground = BACKGROUND_VIDEOS.find(b => b.id === state.selectedBackground);
-  const backgroundPoster = selectedBackground?.thumbnail || '/reddit.jpg';
+  const backgroundPoster = selectedBackground?.thumbnail || '';
   const hasVideoBackground = Boolean(state.uploadedBackgroundUrl);
 
   const renderIntroCard = () => {

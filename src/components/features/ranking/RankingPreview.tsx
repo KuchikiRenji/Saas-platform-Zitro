@@ -129,7 +129,7 @@ export const RankingPreview = ({
     return video.link;
   };
   return (
-    <div className="h-full flex flex-col bg-surface-darkest p-4">
+    <div className="h-full flex flex-col bg-surface-darkest p-2 min-[375px]:p-3 sm:p-4">
       <div className="flex-1 flex items-center justify-center min-h-0">
         {videosWithSrc.length === 0 ? (
           <div className="w-full max-w-md text-center py-8">
@@ -149,7 +149,7 @@ export const RankingPreview = ({
         <div 
           ref={containerRef}
           className="w-full aspect-[9/16] rounded-lg overflow-hidden relative"
-          style={{ backgroundColor: config.background, maxHeight: 'calc(100vh - 200px)' }}
+          style={{ backgroundColor: config.background, maxHeight: 'calc(100% - 80px)' }}
           onMouseMove={handleTitleDrag}
           onMouseUp={handleTitleDragEnd}
           onMouseLeave={handleTitleDragEnd}
@@ -213,7 +213,7 @@ export const RankingPreview = ({
         </div>
         )}
       </div>
-      <div className="mt-4 space-y-2">
+      <div className="mt-2 min-[375px]:mt-3 sm:mt-4 space-y-1.5 min-[375px]:space-y-2">
         <div className="flex items-center gap-2">
           <button
             onClick={onPlayPause}

@@ -64,67 +64,156 @@ export const OverlayManager = ({ overlays, onChange }: OverlayManagerProps) => {
         .overlay-manager {
           background: linear-gradient(135deg, #0f1419 0%, #1a1f2e 100%);
           border: 1px solid rgba(59, 130, 246, 0.2);
-          border-radius: 20px;
+          border-radius: 16px;
           overflow: hidden;
           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+          max-width: 100%;
+          box-sizing: border-box;
+        }
+
+        @media (min-width: 375px) {
+          .overlay-manager {
+            border-radius: 18px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .overlay-manager {
+            border-radius: 20px;
+          }
         }
 
         .overlay-header {
-          padding: 24px;
+          padding: 16px;
           background: linear-gradient(90deg, rgba(59, 130, 246, 0.1) 0%, transparent 100%);
           border-bottom: 1px solid rgba(59, 130, 246, 0.15);
           display: flex;
           align-items: center;
           justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 12px;
+        }
+
+        @media (min-width: 375px) {
+          .overlay-header {
+            padding: 20px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .overlay-header {
+            padding: 24px;
+            flex-wrap: nowrap;
+          }
         }
 
         .overlay-header-left {
           display: flex;
           align-items: center;
-          gap: 16px;
+          gap: 12px;
+        }
+
+        @media (min-width: 375px) {
+          .overlay-header-left {
+            gap: 16px;
+          }
         }
 
         .overlay-icon {
-          width: 56px;
-          height: 56px;
+          width: 44px;
+          height: 44px;
           display: flex;
           align-items: center;
           justify-center;
           background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-          border-radius: 16px;
+          border-radius: 12px;
           box-shadow: 0 8px 24px rgba(59, 130, 246, 0.4);
+          flex-shrink: 0;
+        }
+
+        .overlay-icon svg {
+          width: 24px;
+          height: 24px;
+        }
+
+        @media (min-width: 375px) {
+          .overlay-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+          }
+          .overlay-icon svg {
+            width: 28px;
+            height: 28px;
+          }
         }
 
         .overlay-title {
-          font-size: 20px;
+          font-size: 16px;
           font-weight: 800;
           color: #ffffff;
           margin-bottom: 4px;
         }
 
         .overlay-subtitle {
-          font-size: 13px;
+          font-size: 11px;
           color: rgba(255, 255, 255, 0.5);
+        }
+
+        @media (min-width: 375px) {
+          .overlay-title {
+            font-size: 18px;
+          }
+          .overlay-subtitle {
+            font-size: 12px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .overlay-title {
+            font-size: 20px;
+          }
+          .overlay-subtitle {
+            font-size: 13px;
+          }
         }
 
         .overlay-add-menu {
           display: flex;
-          gap: 8px;
+          gap: 6px;
+          width: 100%;
+          justify-content: flex-end;
+        }
+
+        @media (min-width: 375px) {
+          .overlay-add-menu {
+            gap: 8px;
+            width: auto;
+          }
         }
 
         .overlay-add-btn {
-          padding: 10px 16px;
+          padding: 8px 12px;
           background: rgba(59, 130, 246, 0.1);
           border: 1px solid rgba(59, 130, 246, 0.3);
-          border-radius: 10px;
+          border-radius: 8px;
           color: #3b82f6;
-          font-size: 12px;
+          font-size: 11px;
           font-weight: 600;
           cursor: pointer;
           transition: all 0.2s ease;
           display: flex;
           align-items: center;
-          gap: 6px;
+          gap: 4px;
+        }
+
+        @media (min-width: 375px) {
+          .overlay-add-btn {
+            padding: 10px 16px;
+            border-radius: 10px;
+            font-size: 12px;
+            gap: 6px;
+          }
         }
 
         .overlay-add-btn:hover {
@@ -134,9 +223,25 @@ export const OverlayManager = ({ overlays, onChange }: OverlayManagerProps) => {
         }
 
         .overlay-body {
-          padding: 24px;
+          padding: 16px;
           display: flex;
-          gap: 20px;
+          flex-direction: column;
+          gap: 16px;
+        }
+
+        @media (min-width: 375px) {
+          .overlay-body {
+            padding: 20px;
+            gap: 18px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .overlay-body {
+            padding: 24px;
+            flex-direction: row;
+            gap: 20px;
+          }
         }
 
         .overlay-list {
