@@ -243,13 +243,27 @@
 
 .plansGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.75rem;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
   width: 100%;
   flex: 1;
   min-height: 0;
   overflow: hidden;
   padding-top: 1.5rem;
+}
+
+@media (max-width: 375px) {
+  .plansGrid {
+    gap: 1rem;
+    padding-top: 1rem;
+  }
+}
+
+@media (min-width: 376px) {
+  .plansGrid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
+  }
 }
 
 @media (min-width: 640px) {
@@ -261,6 +275,7 @@
 
 @media (min-width: 1024px) {
   .plansGrid {
+    grid-template-columns: repeat(3, 1fr);
     gap: 1.5rem;
     padding-top: 2rem;
   }
@@ -269,18 +284,34 @@
 .planCard {
   position: relative;
   border-radius: 0.75rem;
-  padding: 0.75rem;
+  padding: 1rem;
   display: flex;
   flex-direction: column;
   transition: all 0.5s ease;
   min-height: 0;
   overflow: visible;
+  min-height: 420px;
+}
+
+@media (max-width: 375px) {
+  .planCard {
+    min-height: 280px;
+    padding: 1rem;
+  }
+}
+
+@media (min-width: 376px) {
+  .planCard {
+    min-height: 400px;
+    padding: 0.75rem;
+  }
 }
 
 @media (min-width: 640px) {
   .planCard {
     padding: 1rem;
     border-radius: 1rem;
+    min-height: 380px;
   }
 }
 
@@ -288,6 +319,7 @@
   .planCard {
     padding: 1.5rem;
     border-radius: 1.5rem;
+    min-height: auto;
   }
 }
 
@@ -358,6 +390,15 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  gap: 0.5rem;
+}
+
+@media (max-width: 375px) {
+  .planCardContent {
+    gap: 0.5rem;
+    text-align: center;
+    align-items: center;
+  }
 }
 
 .popularBadge {
@@ -406,6 +447,13 @@
   margin-bottom: 0.375rem;
   transition: all 0.5s ease;
   flex-shrink: 0;
+}
+
+@media (max-width: 375px) {
+  .planIcon {
+    margin-left: auto;
+    margin-right: auto;
+  }
 }
 
 @media (min-width: 640px) {
@@ -471,6 +519,13 @@
   margin-bottom: 0.1875rem;
 }
 
+@media (max-width: 375px) {
+  .planName {
+    text-align: center;
+    width: 100%;
+  }
+}
+
 @media (min-width: 640px) {
   .planName {
     font-size: 0.9375rem;
@@ -490,6 +545,13 @@
   flex-shrink: 0;
 }
 
+@media (max-width: 375px) {
+  .priceContainer {
+    text-align: center;
+    width: 100%;
+  }
+}
+
 @media (min-width: 640px) {
   .priceContainer {
     margin-bottom: 0.5rem;
@@ -506,6 +568,12 @@
   display: flex;
   align-items: baseline;
   gap: 0.25rem;
+}
+
+@media (max-width: 375px) {
+  .priceRow {
+    justify-content: center;
+  }
 }
 
 .priceAmount {
@@ -607,6 +675,14 @@
   overflow: hidden;
 }
 
+@media (max-width: 375px) {
+  .planDescription {
+    text-align: center;
+    width: 100%;
+    -webkit-line-clamp: 3;
+  }
+}
+
 @media (min-width: 640px) {
   .planDescription {
     font-size: 0.625rem;
@@ -630,6 +706,14 @@
   overflow: hidden;
 }
 
+@media (max-width: 375px) {
+  .featuresList {
+    gap: 0.375rem;
+    align-items: center;
+    width: 100%;
+  }
+}
+
 @media (min-width: 640px) {
   .featuresList {
     gap: 0.3125rem;
@@ -646,6 +730,13 @@
   display: flex;
   align-items: center;
   gap: 0.3125rem;
+}
+
+@media (max-width: 375px) {
+  .featureItem {
+    justify-content: center;
+    width: 100%;
+  }
 }
 
 @media (min-width: 1024px) {

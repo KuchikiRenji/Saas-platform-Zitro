@@ -141,67 +141,156 @@ export const TemplateManager = ({
         .template-manager {
           background: linear-gradient(135deg, #0a0e1a 0%, #1a1f2e 100%);
           border: 1px solid rgba(139, 92, 246, 0.2);
-          border-radius: 20px;
+          border-radius: 16px;
           overflow: hidden;
           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+          max-width: 100%;
+          box-sizing: border-box;
+        }
+
+        @media (min-width: 375px) {
+          .template-manager {
+            border-radius: 18px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .template-manager {
+            border-radius: 20px;
+          }
         }
 
         .template-header {
-          padding: 24px;
+          padding: 16px;
           background: linear-gradient(90deg, rgba(139, 92, 246, 0.1) 0%, transparent 100%);
           border-bottom: 1px solid rgba(139, 92, 246, 0.15);
           display: flex;
           align-items: center;
           justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 12px;
+        }
+
+        @media (min-width: 375px) {
+          .template-header {
+            padding: 20px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .template-header {
+            padding: 24px;
+            flex-wrap: nowrap;
+          }
         }
 
         .template-header-left {
           display: flex;
           align-items: center;
-          gap: 16px;
+          gap: 12px;
+        }
+
+        @media (min-width: 375px) {
+          .template-header-left {
+            gap: 16px;
+          }
         }
 
         .template-icon {
-          width: 56px;
-          height: 56px;
+          width: 44px;
+          height: 44px;
           display: flex;
           align-items: center;
           justify-center;
           background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
-          border-radius: 16px;
+          border-radius: 12px;
           box-shadow: 0 8px 24px rgba(139, 92, 246, 0.4);
+          flex-shrink: 0;
+        }
+
+        .template-icon svg {
+          width: 24px;
+          height: 24px;
+        }
+
+        @media (min-width: 375px) {
+          .template-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+          }
+          .template-icon svg {
+            width: 28px;
+            height: 28px;
+          }
         }
 
         .template-title {
-          font-size: 20px;
+          font-size: 16px;
           font-weight: 800;
           color: #ffffff;
           margin-bottom: 4px;
         }
 
         .template-subtitle {
-          font-size: 13px;
+          font-size: 11px;
           color: rgba(255, 255, 255, 0.5);
+        }
+
+        @media (min-width: 375px) {
+          .template-title {
+            font-size: 18px;
+          }
+          .template-subtitle {
+            font-size: 12px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .template-title {
+            font-size: 20px;
+          }
+          .template-subtitle {
+            font-size: 13px;
+          }
         }
 
         .template-actions {
           display: flex;
-          gap: 8px;
+          gap: 6px;
+          width: 100%;
+          justify-content: flex-end;
+        }
+
+        @media (min-width: 375px) {
+          .template-actions {
+            gap: 8px;
+            width: auto;
+          }
         }
 
         .template-btn {
-          padding: 10px 16px;
+          padding: 8px 12px;
           background: rgba(139, 92, 246, 0.1);
           border: 1px solid rgba(139, 92, 246, 0.3);
-          border-radius: 10px;
+          border-radius: 8px;
           color: #8b5cf6;
-          font-size: 12px;
+          font-size: 11px;
           font-weight: 600;
           cursor: pointer;
           transition: all 0.2s ease;
           display: flex;
           align-items: center;
-          gap: 6px;
+          gap: 4px;
+        }
+
+        @media (min-width: 375px) {
+          .template-btn {
+            padding: 10px 16px;
+            border-radius: 10px;
+            font-size: 12px;
+            gap: 6px;
+          }
         }
 
         .template-btn:hover {
@@ -221,7 +310,19 @@ export const TemplateManager = ({
         }
 
         .template-body {
-          padding: 24px;
+          padding: 16px;
+        }
+
+        @media (min-width: 375px) {
+          .template-body {
+            padding: 20px;
+          }
+        }
+
+        @media (min-width: 640px) {
+          .template-body {
+            padding: 24px;
+          }
         }
 
         .template-grid {

@@ -35,7 +35,7 @@ export const BACKGROUND_VIDEOS: BackgroundVideo[] = [
     id: 'subway-surfers-pro',
     title: 'Subway Surfers High Score',
     src: 'https://player.vimeo.com/external/517090025.sd.mp4?s=6e0c6a5a0f5a7a7a7a7a7a7a7a7a7a7a7a7a7a7a&profile_id=165',
-    thumbnail: '/reddit.jpg',
+    thumbnail: '/reddit.png',
     duration: '05:00',
     size: '89 MB',
     category: 'gameplay',
@@ -638,7 +638,7 @@ export const ANIMATION_OPTIONS = [
 
 export const DEFAULT_REDDIT_INTRO = {
   username: 'Username',
-  avatarUrl: '/reddit.jpg',
+  avatarUrl: '/reddit.png',
   isVerified: true,
   description: 'Video description goes here...',
   reactions: ['😀', '🤯', '😍', '🤔', '😢', '👏'],

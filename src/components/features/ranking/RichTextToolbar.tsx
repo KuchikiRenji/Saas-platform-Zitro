@@ -14,7 +14,7 @@ const FONT_FAMILIES = ['Inter', 'Arial', 'Roboto', 'Open Sans', 'Montserrat'];
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 48];
 export const RichTextToolbar = ({ format, onFormatChange }: RichTextToolbarProps) => {
   return (
-    <div className="flex items-center gap-1 p-2 bg-zinc-900 rounded-lg border border-white/5">
+    <div className="flex items-center gap-1 p-2 bg-zinc-900 rounded-lg border border-white/5 overflow-x-auto max-w-full">
       <button
         className="p-1.5 hover:bg-white/10 rounded transition-colors"
         title="Emoji"

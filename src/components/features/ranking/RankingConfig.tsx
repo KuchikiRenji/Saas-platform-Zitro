@@ -38,18 +38,18 @@ export const RankingConfigPanel = ({
 }: RankingConfigProps) => {
   const { t } = useTranslation();
   return (
-    <div className="overflow-y-auto custom-scrollbar overscroll-contain space-y-8 pb-safe relative"
+    <div className="space-y-4 min-[375px]:space-y-6 sm:space-y-8 pb-safe relative max-w-full overflow-hidden"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 2rem)' }}
     >
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[rgb(var(--color-brand-primary-rgb))]/2 to-transparent" />
       <div className="relative">
-        <div className="flex items-center gap-4 mb-6">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[rgb(var(--color-brand-primary-rgb))] to-blue-600 flex items-center justify-center shadow-lg">
-            <span className="text-white font-bold text-sm">📝</span>
+        <div className="flex items-center gap-3 min-[375px]:gap-4 mb-4 min-[375px]:mb-6">
+          <div className="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 rounded-xl bg-gradient-to-br from-[rgb(var(--color-brand-primary-rgb))] to-blue-600 flex items-center justify-center shadow-lg flex-shrink-0">
+            <span className="text-white font-bold text-xs min-[375px]:text-sm leading-none">📝</span>
           </div>
-          <div>
-            <h2 className="text-lg font-bold text-white mb-1">{t('videoRanking.config.title')}</h2>
-            <p className="text-xs text-blue-300/80">{t('videoRanking.config.titleHint')}</p>
+          <div className="flex-1 min-w-0">
+            <h2 className="text-base min-[375px]:text-lg font-bold text-white mb-0.5 min-[375px]:mb-1 break-words">{t('videoRanking.config.title')}</h2>
+            <p className="text-[10px] min-[375px]:text-xs text-blue-300/80 break-words">{t('videoRanking.config.titleHint')}</p>
           </div>
         </div>
         <RichTextToolbar format={textFormat} onFormatChange={onTextFormatChange} />
