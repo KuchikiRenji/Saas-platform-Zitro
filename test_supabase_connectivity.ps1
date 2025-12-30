@@ -94,3 +94,4 @@ Write-Host "`nIf all tests show ✅, Supabase is reachable." -ForegroundColor Gr
 Write-Host "If any test shows ❌, check the error message above." -ForegroundColor Yellow
 
 
+

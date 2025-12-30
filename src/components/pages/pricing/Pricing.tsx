@@ -3,8 +3,6 @@ import { Sparkles, ChevronRight, Loader2, User, Star, Crown, ArrowLeft } from 'l
 import { useTranslation } from '../../../hooks/useTranslation';
 import { useSubscription } from '../../../hooks/useSubscription';
 import { useAuth } from '../../../hooks/useAuth';
-import { supabase, SUPABASE_CONFIGURED, invokeEdgeFunction } from '../../../lib/supabase';
-import { SUPABASE_CONFIG } from '../../../constants/apiKeys';
 import { FeaturesComparisonSection } from '../landing/sections/FeaturesComparisonSection';
 import styles from './Pricing.module.css';
 
@@ -69,142 +67,16 @@ export const Pricing = ({ onBack }: PricingProps) => {
       // Check both hook state and direct session
       const hasSessionFromHook = !!session?.access_token;
       
-      // Also check direct session as fallback
-      supabase.auth.getSession().then(({ data: { session: directSession } }) => {
-        if (hasSessionFromHook || directSession?.access_token) {
-          console.log('✅ Session detected, clearing wait message');
-          setErrorMessage(null);
-        }
-      });
+      // Session check removed - backend unavailable
     }
   }, [user, session, authLoading, errorMessage]);
 
   useEffect(() => {
-    const fetchPlans = async () => {
-      if (!SUPABASE_CONFIGURED) {
-        console.warn('⚠️ Supabase not configured - pricing plans cannot be loaded');
-        setLoading(false);
-        setErrorMessage('Configuration error: Supabase is not configured');
-        return;
-      }
-
-      // Add timeout to prevent infinite loading
-      const timeoutId = setTimeout(() => {
-        console.error('❌ Timeout: Failed to fetch pricing plans after 10 seconds');
-        console.error('🔍 Debug info:', {
-          supabaseUrl: SUPABASE_CONFIG.URL,
-          supabaseConfigured: SUPABASE_CONFIGURED,
-          timestamp: new Date().toISOString()
-        });
-        setLoading(false);
-        setErrorMessage('Failed to load pricing plans. Please refresh the page.');
-      }, 10000); // 10 second timeout
-
-      try {
-        console.log('📡 Fetching pricing plans from Supabase...');
-        console.log('🔍 Supabase config:', {
-          url: SUPABASE_CONFIG.URL,
-          configured: SUPABASE_CONFIGURED,
-          timestamp: new Date().toISOString()
-        });
-        
-        // Direct fetch fallback for public data (bypasses Supabase client auth delays)
-        const directFetch = async () => {
-          const url = `${SUPABASE_CONFIG.URL}/rest/v1/subscription_plans?is_active=eq.true&select=*&order=price_monthly.asc`;
-          console.log('🌐 Direct fetch URL:', url);
-          
-          const response = await fetch(url, {
-            headers: {
-              'apikey': SUPABASE_CONFIG.ANON_KEY,
-              'Content-Type': 'application/json',
-            },
-          });
-          
-          if (!response.ok) {
-            const errorText = await response.text();
-            throw new Error(`HTTP ${response.status}: ${errorText}`);
-          }
-          
-          const data = await response.json();
-          return { data, error: null };
-        };
-        
-        // Try Supabase client first, with direct fetch fallback
-        let data, error;
-        
-        try {
-          console.log('⏳ Trying Supabase client...');
-          
-          // Create timeout promise
-          const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) => {
-            setTimeout(() => {
-              resolve({ 
-                data: null, 
-                error: { message: 'Supabase client timeout - using direct fetch fallback' } 
-              });
-            }, 5000); // 5 second timeout for client
-          });
-          
-          const queryPromise = supabase
-            .from('subscription_plans')
-            .select('*')
-            .eq('is_active', true)
-            .order('price_monthly', { ascending: true });
-          
-          const result = await Promise.race([queryPromise, timeoutPromise]);
-          
-          if (result.error && result.error.message.includes('timeout')) {
-            console.warn('⚠️ Supabase client timed out, using direct fetch...');
-            const fallbackResult = await directFetch();
-            data = fallbackResult.data;
-            error = fallbackResult.error;
-          } else {
-            data = result.data;
-            error = result.error;
-          }
-        } catch (clientError) {
-          console.warn('⚠️ Supabase client error, using direct fetch fallback:', clientError);
-          const fallbackResult = await directFetch();
-          data = fallbackResult.data;
-          error = fallbackResult.error;
-        }
-        
-        console.log('📦 Query result received:', { hasData: !!data, hasError: !!error });
-
-        clearTimeout(timeoutId);
-
-        if (error) {
-          console.error('❌ Error fetching pricing plans:', error);
-          setErrorMessage(error.message || t('common.error'));
-          setLoading(false);
-          return;
-        }
-
-        if (data) {
-          console.log('✅ Successfully fetched pricing plans:', data.length);
-          const parsedPlans: SubscriptionPlan[] = data.map((item: any) => ({
-            id: item.id,
-            name: item.name,
-            price_monthly: item.price_monthly !== null ? Number(item.price_monthly) : 0,
-            credits_monthly: item.credits_monthly,
-            features: typeof item.features === 'object' && item.features !== null ? item.features as SubscriptionPlan['features'] : null,
-          }));
-          setPlans(parsedPlans);
-        } else {
-          console.warn('⚠️ No pricing plans data returned');
-        }
-        setLoading(false);
-      } catch (err) {
-        clearTimeout(timeoutId);
-        console.error('❌ Exception fetching pricing plans:', err);
-        setErrorMessage(err instanceof Error ? err.message : t('common.error'));
-        setLoading(false);
-      }
-    };
-
-    fetchPlans();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Only run once on mount - remove 't' dependency to prevent re-renders
+    // Pricing plans are no longer available - backend has been removed
+    setLoading(false);
+    setPlans([]);
+    setErrorMessage('Pricing plans are not available. Backend has been removed.');
+  }, []);
 
   const handleSubscribe = async (planId: string) => {
     console.log('🔘 handleSubscribe called with planId:', planId);
@@ -215,122 +87,15 @@ export const Pricing = ({ onBack }: PricingProps) => {
     // Wait a moment for any pending auth state updates
     await new Promise(resolve => setTimeout(resolve, 100));
     
-    // Check if user is logged in
-    let directSessionFound = false;
-    try {
-      const { data: { session: directSession }, error: sessionError } = await supabase.auth.getSession();
-      console.log('🔍 Direct session check:', {
-        hasDirectSession: !!directSession,
-        hasAccessToken: !!directSession?.access_token,
-        userId: directSession?.user?.id,
-        sessionError: sessionError?.message,
-        authLoading
-      });
-      
-      if (directSession?.access_token && directSession?.user) {
-        console.log('✅ Login information found - user is authenticated');
-        directSessionFound = true;
-        setErrorMessage(null);
-      }
-    } catch (err) {
-      console.error('❌ Error checking session:', err);
-    }
-
-    // Check auth state from hook
-    const hasUser = !!user;
-    const hasValidSession = !!session?.access_token;
-    const hasValidToken = hasUser && hasValidSession;
-    
-    console.log('🔐 Login status:', {
-      hasUser,
-      hasValidSession,
-      hasValidToken,
-      authLoading,
-      directSessionFound,
-      userId: user?.id
-    });
-    
-    // If user is not logged in, show error and stop
-    if (!hasValidToken && !directSessionFound) {
-      if (!hasUser) {
-        console.warn('⚠️ No user found - login required');
-        setErrorMessage(t('paywall.loginRequired'));
-      } else if (!hasValidSession) {
-        console.warn('⚠️ No valid session found - session may have expired');
-        setErrorMessage('Your session has expired. Please log out and log back in, then try again.');
-      } else {
-        console.warn('⚠️ Invalid token state');
-        setErrorMessage(t('paywall.loginRequired'));
-      }
-      return;
-    }
-    
-    // User is logged in - proceed with subscription
-    console.log('✅ Login information verified - proceeding with subscription');
-    proceedWithSubscription(planId);
+    // Subscriptions are not available - backend has been removed
+    setErrorMessage('Subscriptions are not available. Backend has been removed.');
   };
 
-  const proceedWithSubscription = useCallback(async (planId: string) => {
-    console.log('🛒 Proceeding with subscription for plan:', planId);
-    
-    // Find the plan to log details
-    const selectedPlan = plans.find(p => p.id === planId);
-    console.log('🛒 Subscribing to plan:', {
-      planId,
-      planName: selectedPlan?.name,
-      priceMonthly: selectedPlan?.price_monthly ? `$${(selectedPlan.price_monthly / 100).toFixed(2)}` : 'N/A',
-      priceInCents: selectedPlan?.price_monthly
-    });
-    
-    setProcessingPlanId(planId);
-    setErrorMessage(null);
-    
-    try {
-      const result = await invokeEdgeFunction<{ url?: string }>('square-create-subscription-checkout', {
-        plan_id: planId,
-        interval: isAnnual ? 'annual' : 'monthly'
-      });
-
-      if (result?.url) {
-        window.location.href = result.url;
-        return;
-      }
-      setErrorMessage(t('common.error'));
-    } catch (err) {
-      // Improve error message handling to avoid confusion with user registration
-      let errorMessage = err instanceof Error ? err.message : t('common.error');
-      
-      // Check if error mentions "registration" - this is likely about Square customer creation, not user registration
-      if (errorMessage.toLowerCase().includes('registration') || 
-          errorMessage.toLowerCase().includes('register')) {
-        // Replace confusing "registration" errors with clearer subscription error messages
-        if (errorMessage.toLowerCase().includes('customer')) {
-          errorMessage = 'Failed to create payment account. Please try again or contact support.';
-        } else {
-          errorMessage = 'Failed to start subscription. Please try again or contact support.';
-        }
-      }
-      
-      // Check for Square plan enablement errors
-      if (errorMessage.toLowerCase().includes('not enabled') || 
-          errorMessage.toLowerCase().includes('is not enabled')) {
-        errorMessage = 'This subscription plan is not currently available. Please contact support or try a different plan.';
-      }
-      
-      // Check for plan-related errors
-      if (errorMessage.toLowerCase().includes('plan') && 
-          (errorMessage.toLowerCase().includes('not found') || 
-           errorMessage.toLowerCase().includes('invalid'))) {
-        errorMessage = 'The selected subscription plan is not available. Please refresh the page and try again.';
-      }
-      
-      // Log the original error for debugging
-      console.error('❌ Subscription checkout error:', err);
-      setErrorMessage(errorMessage);
-    } finally {
-      setProcessingPlanId(null);
-    }
-  }, [plans, isAnnual, t]);
+  const proceedWithSubscription = useCallback(async (_planId: string) => {
+    // Subscriptions are not available - backend has been removed
+    setErrorMessage('Subscriptions are not available. Backend has been removed.');
+    setProcessingPlanId(null);
+  }, []);
 
 
   const sortedPlans = useMemo(() => 
