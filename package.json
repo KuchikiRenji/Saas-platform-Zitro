@@ -11,7 +11,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "vite preview --host 0.0.0.0 --port ${PORT:-3000}"
+    "start": "node server.js"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
@@ -23,7 +23,8 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-i18next": "^16.3.5",
-    "square": "^43.2.1"
+    "square": "^43.2.1",
+    "express": "^4.18.2"
   },
   "devDependencies": {
     "@axe-core/react": "^4.11.0",
