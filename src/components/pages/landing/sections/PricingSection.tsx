@@ -1,8 +1,7 @@
 ﻿import { useState, useEffect } from 'react';
 import { Sparkles, User, Star, Crown, ChevronRight, Loader2 } from 'lucide-react';
 import { useTranslation } from '../../../../hooks/useTranslation';
-import { supabase, SUPABASE_CONFIGURED } from '../../../../lib/supabase';
-import { SUPABASE_CONFIG } from '../../../../constants/apiKeys';
+import { SUPABASE_CONFIGURED } from '../../../../lib/supabase';
 import { ViewType } from '../../../../types';
 import { FeaturesComparisonSection } from './FeaturesComparisonSection';
 import styles from '../LandingPage.module.css';
@@ -45,107 +44,9 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchPlans = async () => {
-      if (!SUPABASE_CONFIGURED) {
-        console.warn('Supabase not configured for PricingSection');
-        setLoading(false);
-        return;
-      }
-
-      try {
-        console.log('📡 Fetching pricing plans from Supabase...');
-        
-        // Direct fetch fallback for public data (bypasses Supabase client auth delays)
-        const directFetch = async () => {
-          const url = `${SUPABASE_CONFIG.URL}/rest/v1/subscription_plans?is_active=eq.true&select=*&order=price_monthly.asc`;
-          const response = await fetch(url, {
-            headers: {
-              'apikey': SUPABASE_CONFIG.ANON_KEY,
-              'Content-Type': 'application/json',
-            },
-          });
-          
-          if (!response.ok) {
-            const errorText = await response.text();
-            throw new Error(`HTTP ${response.status}: ${errorText}`);
-          }
-          
-          const data = await response.json();
-          return { data, error: null };
-        };
-        
-        let data, error;
-        
-        try {
-          // Try Supabase client first with timeout
-          const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) => {
-            setTimeout(() => {
-              resolve({ 
-                data: null, 
-                error: { message: 'Timeout - using direct fetch' } 
-              });
-            }, 5000);
-          });
-          
-          const queryPromise = supabase
-            .from('subscription_plans')
-            .select('*')
-            .eq('is_active', true)
-            .order('price_monthly', { ascending: true });
-          
-          const result = await Promise.race([queryPromise, timeoutPromise]);
-          
-          if (result.error && result.error.message.includes('Timeout')) {
-            console.warn('⚠️ Supabase client timed out, using direct fetch...');
-            const fallbackResult = await directFetch();
-            data = fallbackResult.data;
-            error = fallbackResult.error;
-          } else {
-            data = result.data;
-            error = result.error;
-          }
-        } catch (clientError) {
-          console.warn('⚠️ Supabase client error, using direct fetch fallback:', clientError);
-          const fallbackResult = await directFetch();
-          data = fallbackResult.data;
-          error = fallbackResult.error;
-        }
-
-        if (error) {
-          console.error('❌ Error fetching plans:', error);
-          setLoading(false);
-          return;
-        }
-
-        if (data) {
-          console.log('✅ Successfully fetched pricing plans:', data.length);
-          const parsedPlans: SubscriptionPlan[] = data.map(item => ({
-            id: item.id,
-            name: item.name,
-            price_monthly: item.price_monthly !== null ? Number(item.price_monthly) : 0,
-            credits_monthly: item.credits_monthly,
-            features: typeof item.features === 'object' && item.features !== null ? item.features as SubscriptionPlan['features'] : null,
-          }));
-          setPlans(parsedPlans);
-        } else {
-          console.warn('⚠️ No pricing plans data returned');
-        }
-        setLoading(false);
-      } catch (err) {
-        console.error('❌ Exception fetching plans:', err);
-        setLoading(false);
-      }
-    };
-
-    // Add timeout fallback to prevent infinite loading
-    const timeoutId = setTimeout(() => {
-      console.warn('PricingSection fetch timeout - stopping loading state');
-      setLoading(false);
-    }, 10000); // 10 second timeout
-
-    fetchPlans().finally(() => clearTimeout(timeoutId));
-
-    return () => clearTimeout(timeoutId);
+    // Pricing plans are no longer available - backend has been removed
+    setLoading(false);
+    setPlans([]);
   }, []);
 
   if (loading) {
