@@ -397,25 +397,25 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       </header>
       {isGenerating && (
         <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-[9999] flex items-center justify-center">
-          <div className="relative flex flex-col items-center justify-center gap-8 px-6">
+          <div className="relative flex flex-col items-center justify-center gap-10 px-6">
             {/* Logo with Z */}
-            <div className="relative w-20 h-20 flex items-center justify-center">
+            <div className="relative w-40 h-40 flex items-center justify-center">
               <img 
                 src="/678.svg" 
                 alt="Zitro" 
-                className="w-20 h-20 object-contain"
+                className="w-40 h-40 object-contain"
               />
               {/* Subtle rotating border */}
-              <div className="absolute inset-0 w-20 h-20 rounded-full border-2 border-transparent border-t-blue-500/40 animate-spin" style={{ animationDuration: '3s' }} />
+              <div className="absolute inset-0 w-40 h-40 rounded-full border-2 border-transparent border-t-blue-500/40 animate-spin" style={{ animationDuration: '3s' }} />
             </div>
             
             {/* Progress Bar */}
             <div className="w-full max-w-md">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-white text-sm font-medium">Generating Video...</span>
-                <span className="text-blue-400 text-sm font-medium">{Math.round(generationProgress * 100)}%</span>
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-white text-base font-medium">Generating Video...</span>
+                <span className="text-blue-400 text-base font-medium">{Math.round(generationProgress * 100)}%</span>
               </div>
-              <div className="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
+              <div className="w-full h-3 bg-zinc-800 rounded-full overflow-hidden">
                 <div 
                   className="h-full bg-gradient-to-r from-[rgb(var(--color-brand-primary-rgb))] via-blue-500 to-blue-600 rounded-full transition-all duration-300 ease-out"
                   style={{ 
