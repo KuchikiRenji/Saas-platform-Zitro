@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { supabase, SUPABASE_CONFIGURED } from '../lib/supabase';
 import { useAuth } from './useAuth';
 
 interface UserCredits {
@@ -34,17 +35,146 @@ export function useCredits() {
   const [state, setState] = useState<CreditsState>({
     credits: null,
     transactions: [],
-    loading: false,
+    loading: true,
     error: null,
   });
 
-  const checkCanAfford = useCallback((_amount: number): boolean => {
-    return false;
-  }, []);
+  const fetchCredits = useCallback(async () => {
+    if (!SUPABASE_CONFIGURED) {
+      setState(prev => ({ ...prev, loading: false }));
+      return;
+    }
+    if (!user) {
+      setState(prev => ({ ...prev, loading: false }));
+      return;
+    }
+
+    setState(prev => ({ ...prev, loading: true, error: null }));
+
+    const { data, error } = await supabase
+      .from('user_credits')
+      .select('*')
+      .eq('user_id', user.id)
+      .single();
+
+    if (error) {
+      if (error.code === '42P01' || error.message.includes('does not exist')) {
+        setState(prev => ({ 
+          ...prev, 
+          credits: { id: '', user_id: user.id, balance: 1000, lifetime_earned: 1000, lifetime_spent: 0, last_reset_at: '', next_reset_at: '' },
+          loading: false 
+        }));
+        return;
+      }
+      if (error.code === 'PGRST116') {
+        setState(prev => ({ 
+          ...prev, 
+          credits: { id: '', user_id: user.id, balance: 1000, lifetime_earned: 1000, lifetime_spent: 0, last_reset_at: '', next_reset_at: '' },
+          loading: false 
+        }));
+        return;
+      }
+      setState(prev => ({ 
+        ...prev, 
+        error: new Error(error.message), 
+        loading: false 
+      }));
+      return;
+    }
+
+    setState(prev => ({ 
+      ...prev, 
+      credits: data as UserCredits, 
+      loading: false 
+    }));
+  }, [user]);
+
+  const fetchTransactions = useCallback(async (limit = 20) => {
+    if (!SUPABASE_CONFIGURED) return;
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('credit_transactions')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      if (error.code === '42P01' || error.message.includes('does not exist')) {
+        setState(prev => ({ ...prev, transactions: [] }));
+      }
+      return;
+    }
+
+    setState(prev => ({ 
+      ...prev, 
+      transactions: data as CreditTransaction[] 
+    }));
+  }, [user]);
+
+  useEffect(() => {
+    fetchCredits();
+    fetchTransactions();
+  }, [fetchCredits, fetchTransactions]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const channel = supabase
+      .channel('credits-changes')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'user_credits',
+          filter: `user_id=eq.${user.id}`,
+        },
+        (payload) => {
+          if (payload.new) {
+            setState(prev => ({ 
+              ...prev, 
+              credits: payload.new as UserCredits 
+            }));
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'credit_transactions',
+          filter: `user_id=eq.${user.id}`,
+        },
+        (payload) => {
+          if (payload.new) {
+            setState(prev => ({
+              ...prev,
+              transactions: [payload.new as CreditTransaction, ...prev.transactions].slice(0, 20),
+            }));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user]);
+
+  const checkCanAfford = useCallback((amount: number): boolean => {
+    return (state.credits?.balance ?? 0) >= amount;
+  }, [state.credits]);
 
   const getTimeUntilReset = useCallback((): number | null => {
-    return null;
-  }, []);
+    if (!state.credits?.next_reset_at) return null;
+    
+    const resetDate = new Date(state.credits.next_reset_at);
+    const now = new Date();
+    return Math.max(0, resetDate.getTime() - now.getTime());
+  }, [state.credits]);
 
   const formatCredits = useCallback((amount: number): string => {
     return new Intl.NumberFormat().format(amount);
@@ -52,11 +182,11 @@ export function useCredits() {
 
   return {
     ...state,
-    balance: 0,
+    balance: state.credits?.balance ?? 0,
     checkCanAfford,
     getTimeUntilReset,
     formatCredits,
-    refresh: () => Promise.resolve(),
-    refreshTransactions: () => Promise.resolve(),
+    refresh: fetchCredits,
+    refreshTransactions: fetchTransactions,
   };
 }

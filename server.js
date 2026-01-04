@@ -10,18 +10,17 @@ const PORT = process.env.PORT || 3000;
 
 app.disable('x-powered-by');
 
-// Serve static files from the dist directory
+app.get('/health', (_req, res) => {
+  res.status(200).send('OK');
+});
+
 app.use(express.static(join(__dirname, 'dist')));
 
-// Handle SPA routing - all routes fall back to index.html
 app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));
 });
 
-const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Server running on port ${PORT}`);
-});
+const server = app.listen(PORT, '0.0.0.0');
 
 server.keepAliveTimeout = 120000;
 server.headersTimeout = 120000;
-
