@@ -41,7 +41,7 @@ export const RankingConfigPanel = ({
     <div className="space-y-4 min-[375px]:space-y-6 sm:space-y-8 pb-safe relative max-w-full overflow-hidden"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 2rem)' }}
     >
-      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[rgb(var(--color-brand-primary-rgb))]/2 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[rgb(var(--color-brand-primary-rgb))]/2 to-transparent pointer-events-none" />
       <div className="relative">
         <div className="flex items-center gap-3 min-[375px]:gap-4 mb-4 min-[375px]:mb-6">
           <div className="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 rounded-xl bg-gradient-to-br from-[rgb(var(--color-brand-primary-rgb))] to-blue-600 flex items-center justify-center shadow-lg flex-shrink-0">

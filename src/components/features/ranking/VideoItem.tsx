@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import { ChevronUp, ChevronDown, Trash2, Upload, ArrowRight } from 'lucide-react';
 import { VideoSource, ClipCaption } from './types';
 import { ClipTimingControl } from './ClipTimingControl';
 import { CaptionEditor } from './CaptionEditor';
 import { validateVideoFile, validateVideoURL } from './validation';
 import { useTranslation } from '../../../hooks/useTranslation';
+import { downloadVideo, detectPlatform, type PlatformType } from '../../../utils/videoDownload';
 
 const TikTokIcon = ({ className }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
@@ -44,22 +45,42 @@ export const VideoItem = ({
   const [isDragging, setIsDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
+  const [isFetchingVideo, setIsFetchingVideo] = useState(false);
+  // Use local state for input value to ensure immediate typing response
+  const [linkValue, setLinkValue] = useState(video.link || '');
+  const prevVideoIdRef = useRef(video.id);
 
-  const handleLinkChange = async (link: string) => {
-    setValidationError(null);
+  // Only sync when video ID changes (switching to a different video)
+  // Don't sync on link changes - local state is the source of truth during typing
+  useEffect(() => {
+    if (prevVideoIdRef.current !== video.id) {
+      setLinkValue(video.link || '');
+      prevVideoIdRef.current = video.id;
+    }
+  }, [video.id, video.link]);
 
+  const handleLinkChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const link = e.target.value;
+    
+    // Update local state immediately for responsive typing
+    setLinkValue(link);
+    
+    // Update parent state (React will batch this)
+    onUpdate(video.id, { type: 'link', link });
+
+    // Clear previous errors when user starts typing
     if (link.trim() === '') {
-      onUpdate(video.id, { type: 'link', link: '' });
+      setValidationError(null);
       return;
     }
 
+    // Validate URL and show error if invalid, but don't prevent typing
     const validation = validateVideoURL(link);
     if (!validation.valid) {
       setValidationError(validation.error || 'Invalid URL');
-      return;
+    } else {
+      setValidationError(null);
     }
-
-    onUpdate(video.id, { type: 'link', link });
   };
 
   const handleFileSelect = async (file: File) => {
@@ -78,9 +99,12 @@ export const VideoItem = ({
     }
 
     const url = URL.createObjectURL(file);
+    // Clear link input when file is uploaded
+    setLinkValue('');
     onUpdate(video.id, {
       type: 'file',
       file,
+      link: '', // Clear link when file is uploaded
       thumbnail: url,
       duration: validation.metadata?.duration,
       clipDuration: video.clipDuration || 5,
@@ -117,6 +141,86 @@ export const VideoItem = ({
 
   const handleCaptionChange = (caption: ClipCaption) => {
     onUpdate(video.id, { caption });
+  };
+
+  const handleFetchVideo = async () => {
+    const link = linkValue.trim();
+    if (!link) {
+      setValidationError('Please enter a video link');
+      return;
+    }
+
+    // Validate URL
+    const validation = validateVideoURL(link);
+    if (!validation.valid) {
+      setValidationError(validation.error || 'Invalid URL');
+      return;
+    }
+
+    // Detect platform
+    const platform = detectPlatform(link);
+    if (!platform) {
+      setValidationError('Unsupported platform. Please use TikTok, Instagram, or YouTube');
+      return;
+    }
+
+    setIsFetchingVideo(true);
+    setValidationError(null);
+    setValidationWarnings([]);
+
+    try {
+      // Fetch video information and download URL
+      const result = await downloadVideo({
+        url: link,
+        platform: platform as PlatformType,
+      });
+
+      if (!result.success || !result.downloadUrl) {
+        setValidationError(result.error || 'Failed to fetch video');
+        return;
+      }
+
+      // Download the video file
+      const response = await fetch(result.downloadUrl);
+      if (!response.ok) {
+        throw new Error('Failed to download video');
+      }
+
+      const blob = await response.blob();
+      const file = new File([blob], `video-${Date.now()}.mp4`, { type: 'video/mp4' });
+
+      // Validate the downloaded file
+      const fileValidation = await validateVideoFile(file);
+      if (!fileValidation.valid) {
+        setValidationError(fileValidation.error || 'Invalid video file');
+        return;
+      }
+
+      if (fileValidation.warnings && fileValidation.warnings.length > 0) {
+        setValidationWarnings(fileValidation.warnings);
+      }
+
+      // Create object URL for thumbnail/preview
+      const url = URL.createObjectURL(file);
+
+      // Update video state with the downloaded file
+      // Clear link input after successful fetch
+      setLinkValue('');
+      onUpdate(video.id, {
+        type: 'file',
+        file,
+        link: '', // Clear link when file is fetched
+        thumbnail: result.thumbnail || url,
+        duration: fileValidation.metadata?.duration,
+        clipDuration: video.clipDuration || 5,
+        trimStart: 0,
+        trimEnd: fileValidation.metadata?.duration,
+      });
+    } catch (error) {
+      setValidationError(error instanceof Error ? error.message : 'Failed to fetch video');
+    } finally {
+      setIsFetchingVideo(false);
+    }
   };
 
   return (
@@ -172,12 +276,26 @@ export const VideoItem = ({
         </div>
         <input
           type="text"
-          value={video.link || ''}
-          onChange={(e) => handleLinkChange(e.target.value)}
+          value={linkValue}
+          onChange={handleLinkChange}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !isFetchingVideo && linkValue.trim()) {
+              handleFetchVideo();
+            }
+          }}
           placeholder={t('videoRanking.video.linkPlaceholder')}
           className="flex-1 px-3 py-2 bg-zinc-800/80 border border-white/5 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
         />
-        <button className="px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors">
+        <button
+          onClick={handleFetchVideo}
+          disabled={isFetchingVideo || !linkValue.trim()}
+          className={`px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors ${
+            isFetchingVideo || !linkValue.trim()
+              ? 'opacity-50 cursor-not-allowed'
+              : ''
+          }`}
+          title={isFetchingVideo ? 'Fetching video...' : 'Fetch video from link'}
+        >
           <ArrowRight size={16} className="text-white" />
         </button>
       </div>

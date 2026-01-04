@@ -18,8 +18,8 @@ interface RunwayTaskResponse {
   progress?: number;
 }
 
-const POLLING_INTERVAL = 2000;
-const MAX_ATTEMPTS = 60; 
+const POLLING_INTERVAL = 1000; // Reduced from 2000ms to 1000ms for faster updates
+const MAX_ATTEMPTS = 120; // Increased to compensate for faster polling (120 seconds total) 
 
 export const runwayService = {
   async generateVideo(
@@ -101,8 +101,12 @@ export const runwayService = {
       let errorMessage = taskData.error;
       
       // Check if it's a credit-related error from Runway API
-      if (errorMessage.toLowerCase().includes('credit') || errorMessage.toLowerCase().includes('insufficient')) {
-        errorMessage = 'Runway API account has insufficient credits. Please contact support or check your Runway API account balance.';
+      const errorLower = errorMessage.toLowerCase();
+      if (errorLower.includes('credit') || 
+          errorLower.includes('insufficient') || 
+          errorLower.includes('not have enough') ||
+          errorLower.includes('do not have enough')) {
+        errorMessage = '⚠️ Runway API Account Issue: The Runway API account associated with this service has insufficient credits. This is separate from your app credits. Please add credits to your Runway API account at runwayml.com or contact support.';
       }
       
       // Include issues if available
@@ -113,8 +117,12 @@ export const runwayService = {
         const detailsError = details.error;
         if (detailsError) {
           const errorText = typeof detailsError === 'string' ? detailsError : detailsError.message || '';
-          if (errorText.toLowerCase().includes('credit') || errorText.toLowerCase().includes('insufficient')) {
-            errorMessage = 'Runway API account has insufficient credits. Please contact support or check your Runway API account balance.';
+          const errorTextLower = errorText.toLowerCase();
+          if (errorTextLower.includes('credit') || 
+              errorTextLower.includes('insufficient') || 
+              errorTextLower.includes('not have enough') ||
+              errorTextLower.includes('do not have enough')) {
+            errorMessage = '⚠️ Runway API Account Issue: The Runway API account associated with this service has insufficient credits. This is separate from your app credits. Please add credits to your Runway API account at runwayml.com or contact support.';
           }
         }
         
@@ -145,6 +153,10 @@ export const runwayService = {
     if (!taskId) throw new Error('No task ID returned from Runway');
 
     let attempts = 0;
+    let lastProgress = 0;
+    
+    console.log(`🔄 Starting polling for task ${taskId} (max ${MAX_ATTEMPTS} attempts, ${POLLING_INTERVAL}ms interval)`);
+    
     while (attempts < MAX_ATTEMPTS) {
       await new Promise(resolve => setTimeout(resolve, POLLING_INTERVAL));
       
@@ -153,25 +165,47 @@ export const runwayService = {
         method: 'GET'
       });
 
+      console.log(`📊 Poll attempt ${attempts + 1}/${MAX_ATTEMPTS}:`, {
+        status: statusData.status,
+        progress: statusData.progress,
+        hasOutput: !!statusData.output?.[0],
+        failure: statusData.failure
+      });
+
       // Update progress if available and callback provided
-      if (onProgress && statusData.progress !== undefined) {
-        // Map backend progress (0-100) to our range (56-100)
-        // Backend progress 0% = our 56%, backend progress 100% = our 100%
-        const mappedProgress = 56 + (statusData.progress * 0.44); // 44% range from 56% to 100%
-        onProgress(mappedProgress);
+      if (onProgress) {
+        if (statusData.progress !== undefined) {
+          // Map backend progress (0-100) to our range (56-100)
+          // Backend progress 0% = our 56%, backend progress 100% = our 100%
+          const mappedProgress = 56 + (statusData.progress * 0.44); // 44% range from 56% to 100%
+          onProgress(mappedProgress);
+          lastProgress = mappedProgress;
+        } else {
+          // If no progress from API, simulate gradual progress based on attempts
+          // Estimate: 30-60 seconds typical, so progress from 56% to 95% over attempts
+          const estimatedProgress = Math.min(56 + (attempts / MAX_ATTEMPTS) * 39, 95);
+          if (estimatedProgress > lastProgress) {
+            onProgress(estimatedProgress);
+            lastProgress = estimatedProgress;
+          }
+        }
       }
 
       if (statusData.status === 'SUCCEEDED' && statusData.output?.[0]) {
+        console.log('✅ Video generation succeeded!', { videoUrl: statusData.output[0] });
         if (onProgress) onProgress(100);
         return statusData.output[0];
       }
 
       if (statusData.status === 'FAILED') {
+        console.error('❌ Video generation failed:', statusData.failure);
         throw new Error(statusData.failure || 'Runway video generation failed');
       }
 
       attempts++;
     }
+
+    console.error('⏱️ Video generation timed out after', attempts, 'attempts');
 
     throw new Error('Runway generation timed out');
   }

@@ -38,10 +38,6 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
-    preview: {
-      port: Number(process.env.PORT) || validPort,
-      host: '0.0.0.0',
-    },
     resolve: {
       alias: {
         '@': resolve(currentDir, './src'),

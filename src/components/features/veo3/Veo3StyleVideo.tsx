@@ -160,18 +160,22 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
       
       // Wait a moment to show 100% before completing
       await new Promise(resolve => setTimeout(resolve, 500));
-      
+
+      console.log('✅ Video downloaded and ready to display');
       if (generatedVideoUrl) URL.revokeObjectURL(generatedVideoUrl);
       setGeneratedVideoUrl(objectUrl);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t('veo3.exportFailed'));
-    } finally {
+      
+      // Keep progress at 100% for a moment, then stop generating
+      await new Promise(resolve => setTimeout(resolve, 500));
       setIsGenerating(false);
-      // Reset progress after a brief delay to show completion
-      setTimeout(() => {
-        setGenerationProgress(0);
-        setBackendProgress(null);
-      }, 1000);
+      console.log('✅ Video generation complete, video should be visible');
+    } catch (e) {
+      console.error('❌ Video generation error:', e);
+      setError(e instanceof Error ? e.message : t('veo3.exportFailed'));
+      setIsGenerating(false);
+    } finally {
+      // Don't reset progress immediately - let user see the result
+      // Progress will reset when component unmounts or new generation starts
     }
   }, [prompt, generatedVideoUrl, t, model, durationSeconds, aspectRatio, user, session, checkCanAfford, navigateToPricing]);
 
@@ -337,14 +341,16 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
           {/* Right Column: Preview */}
           <div className="lg:sticky lg:top-8 space-y-4">
             <div className={`relative rounded-3xl overflow-hidden bg-zinc-950 border border-white/5 shadow-2xl transition-all duration-500 ${aspectRatio === '9:16' ? 'aspect-[9/16] max-w-[360px] mx-auto' : aspectRatio === '16:9' ? 'aspect-[16/9]' : 'aspect-square'}`}>
-              {generatedVideoUrl ? (
+              {generatedVideoUrl && !isGenerating ? (
                 <video 
                   src={generatedVideoUrl} 
                   className="w-full h-full object-cover" 
                   autoPlay 
                   loop 
                   playsInline 
-                  controls 
+                  controls
+                  onLoadedData={() => console.log('✅ Video loaded and ready to play')}
+                  onError={(e) => console.error('❌ Video playback error:', e)}
                 />
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center gap-4 text-zinc-600">
@@ -361,7 +367,7 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
                 </div>
               )}
 
-              {isGenerating && (
+              {isGenerating && !generatedVideoUrl && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center p-8 text-center gap-6">
                   <div className="relative w-24 h-24 flex items-center justify-center">
                     {/* Z Icon Image */}
