@@ -147,15 +147,16 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
     setTitlePosition({ x, y });
   }, []);
   const handleGenerate = useCallback(async () => {
-    const exportVideos = config.videos.filter((v) => v.file);
-    if (exportVideos.length === 0) {
+    // Check for videos with either files OR links
+    const videosWithContent = config.videos.filter((v) => v.file || v.link);
+    if (videosWithContent.length === 0) {
       return;
     }
     if (!requireSubscription('Video Ranking')) {
       return;
     }
     
-    // Start loading screen immediately - show for 5 seconds minimum
+    // Start loading screen immediately - show for 5 seconds minimum (frontend-only)
     setIsGenerating(true);
     setGenerationProgress(0);
     setExportedBlob(null);
@@ -163,14 +164,60 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
     // Track start time to ensure minimum 5 second display
     const startTime = Date.now();
     const minDisplayTime = 5000; // 5 seconds
+    const targetProgress = 0.72; // 72% progress
     
     // Force a small delay to ensure React state update is visible
     await new Promise(resolve => setTimeout(resolve, 50));
+    
+    // Animate progress to 72% over 5 seconds (frontend-only animation)
+    let progressInterval: ReturnType<typeof setInterval> | null = setInterval(() => {
+      setGenerationProgress((prev) => {
+        if (prev >= targetProgress) {
+          if (progressInterval) {
+            clearInterval(progressInterval);
+            progressInterval = null;
+          }
+          return targetProgress;
+        }
+        // Smoothly animate to 72% over 5 seconds
+        const increment = targetProgress / (minDisplayTime / 100);
+        return Math.min(prev + increment, targetProgress);
+      });
+    }, 100);
+    
+    // Check if we have files to process (for backend processing)
+    const exportVideos = config.videos.filter((v) => v.file);
+    
+    // If only links are provided (no files), show loading screen for 5 seconds then stop
+    // This is frontend-only behavior regardless of backend
+    if (exportVideos.length === 0 && videosWithContent.some(v => v.link)) {
+      // Wait for minimum display time (5 seconds)
+      await new Promise(resolve => setTimeout(resolve, minDisplayTime));
+      
+      // Clear progress interval
+      if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+      }
+      
+      // Complete progress to 100% before hiding
+      setGenerationProgress(1);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      
+      setIsGenerating(false);
+      return;
+    }
+    
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
     canvas.height = 1920;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
+      // Clear progress interval on error
+      if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+      }
       setIsGenerating(false);
       return;
     }
@@ -280,6 +327,16 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         await new Promise(resolve => setTimeout(resolve, remainingTime));
       }
       
+      // Clear progress interval if still running
+      if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+      }
+      
+      // Complete progress to 100% before hiding
+      setGenerationProgress(1);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      
       setIsGenerating(false);
       setIsGenerated(true);
     } catch {
@@ -289,6 +346,13 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       if (remainingTime > 0) {
         await new Promise(resolve => setTimeout(resolve, remainingTime));
       }
+      
+      // Clear progress interval if still running
+      if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+      }
+      
       setIsGenerating(false);
     }
   }, [videosWithSrc, config, textFormat, titlePosition]);
@@ -333,7 +397,7 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       </header>
       {isGenerating && (
         <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-[9999] flex items-center justify-center">
-          <div className="relative flex items-center justify-center">
+          <div className="relative flex flex-col items-center justify-center gap-8 px-6">
             {/* Logo with Z */}
             <div className="relative w-20 h-20 flex items-center justify-center">
               <img 
@@ -343,6 +407,23 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
               />
               {/* Subtle rotating border */}
               <div className="absolute inset-0 w-20 h-20 rounded-full border-2 border-transparent border-t-blue-500/40 animate-spin" style={{ animationDuration: '3s' }} />
+            </div>
+            
+            {/* Progress Bar */}
+            <div className="w-full max-w-md">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-white text-sm font-medium">Generating Video...</span>
+                <span className="text-blue-400 text-sm font-medium">{Math.round(generationProgress * 100)}%</span>
+              </div>
+              <div className="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
+                <div 
+                  className="h-full bg-gradient-to-r from-[rgb(var(--color-brand-primary-rgb))] via-blue-500 to-blue-600 rounded-full transition-all duration-300 ease-out"
+                  style={{ 
+                    width: `${Math.max(generationProgress * 100, 0)}%`,
+                    minWidth: generationProgress > 0 ? '4px' : '0%'
+                  }}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -402,8 +483,11 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         </div>
       )}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        <div className="flex-1 overflow-y-auto order-2 lg:order-1 overscroll-contain custom-scrollbar momentum-scroll min-h-0 max-w-full" style={{ WebkitOverflowScrolling: 'touch', height: '100%' }}>
-          <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border">
+        <div 
+          className="flex-1 overflow-y-auto order-1 lg:order-1 overscroll-contain custom-scrollbar momentum-scroll min-h-0 max-w-full flex flex-col" 
+          style={{ WebkitOverflowScrolling: 'touch', height: '100%' }}
+        >
+          <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border flex-1">
             <RankingConfigPanel
               config={config}
               textFormat={textFormat}
@@ -418,19 +502,22 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
               onGenerate={handleGenerate}
             />
           </div>
-        </div>
-        <div className="w-full lg:w-[360px] border-b lg:border-b-0 lg:border-l border-white/5 overflow-hidden order-1 lg:order-2 h-[240px] min-[375px]:h-[280px] sm:h-[400px] lg:h-auto shrink-0 bg-surface-darkest flex-shrink-0">
-          <RankingPreview
-            config={config}
-            textFormat={textFormat}
-            isPlaying={isPlaying}
-            currentTime={currentTime}
-            duration={duration}
-            onPlayPause={() => setIsPlaying(!isPlaying)}
-            onSeek={handleSeek}
-            onTitlePositionChange={handleTitlePositionChange}
-            titlePosition={titlePosition}
-          />
+          {/* Video preview at bottom of scrollable content on mobile, fixed sidebar on desktop */}
+          <div 
+            className="w-full lg:w-[360px] lg:fixed lg:right-0 lg:top-14 lg:bottom-0 border-t lg:border-t-0 lg:border-l border-white/5 overflow-hidden h-[240px] min-[375px]:h-[280px] sm:h-[400px] lg:h-auto shrink-0 bg-surface-darkest flex-shrink-0"
+          >
+            <RankingPreview
+              config={config}
+              textFormat={textFormat}
+              isPlaying={isPlaying}
+              currentTime={currentTime}
+              duration={duration}
+              onPlayPause={() => setIsPlaying(!isPlaying)}
+              onSeek={handleSeek}
+              onTitlePositionChange={handleTitlePositionChange}
+              titlePosition={titlePosition}
+            />
+          </div>
         </div>
       </div>
     </div>
