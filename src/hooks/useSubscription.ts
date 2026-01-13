@@ -53,7 +53,7 @@ export function useSubscription() {
   const [state, setState] = useState<SubscriptionState>({
     subscription: null,
     plans: [],
-    loading: true,
+    loading: false, // Start as false - don't block navigation, fetch in background
     error: null,
   });
 
@@ -265,9 +265,17 @@ export function useSubscription() {
   }, []);
 
   useEffect(() => {
+    // Fetch subscription and plans in background - don't block anything
+    // Set loading to false immediately if no user
+    if (!user) {
+      setState(prev => ({ ...prev, loading: false }));
+      return;
+    }
+    
+    // Fetch in background - non-blocking
     fetchSubscription();
     fetchPlans();
-  }, [fetchSubscription, fetchPlans]);
+  }, [fetchSubscription, fetchPlans, user]);
 
   const createCheckoutSession = useCallback(async (planName: 'pro' | 'premium') => {
     if (!SUPABASE_CONFIGURED) {

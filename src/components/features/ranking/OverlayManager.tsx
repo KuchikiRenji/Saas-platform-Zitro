@@ -51,8 +51,14 @@ export const OverlayManager = ({ overlays, onChange }: OverlayManagerProps) => {
 
   const handleImageUpload = (id: string, file: File) => {
     if (file.type.startsWith('image/')) {
+      // Revoke old blob URL if it exists
+      const oldOverlay = overlays.find((o) => o.id === id);
+      if (oldOverlay?.imageUrl && oldOverlay.imageUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(oldOverlay.imageUrl);
+      }
+      
       const url = URL.createObjectURL(file);
-      updateOverlay(id, { imageUrl: url });
+      updateOverlay(id, { imageUrl: url, imageFile: file });
     }
   };
 

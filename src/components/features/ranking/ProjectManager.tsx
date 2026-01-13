@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Save, Clock, Trash2, FolderOpen } from 'lucide-react';
-import { RankingConfig, RankingProject } from './types';
+import { RankingConfig, RankingProject, VideoSource } from './types';
+import { projectStorage } from './projectStorage';
 
 interface ProjectManagerProps {
   currentConfig: RankingConfig;
@@ -11,6 +12,77 @@ const PROJECT_STORAGE_KEY = 'ranking_projects';
 const AUTO_SAVE_KEY = 'ranking_autosave';
 const AUTO_SAVE_INTERVAL = 30000;
 
+// Helper to serialize config for localStorage (removes File objects and blob URLs)
+const serializeConfig = (config: RankingConfig): RankingConfig => {
+  return {
+    ...config,
+    videos: config.videos.map((video) => ({
+      ...video,
+      file: undefined, // Remove File object for localStorage
+    })),
+    backgroundMusic: config.backgroundMusic
+      ? {
+          ...config.backgroundMusic,
+          file: undefined, // Remove File object for localStorage
+        }
+      : undefined,
+    overlays: config.overlays?.map((overlay) => ({
+      ...overlay,
+      imageFile: undefined, // Remove File object for localStorage
+      imageUrl: undefined, // Remove blob URL for localStorage (will be recreated on load)
+    })),
+  };
+};
+
+// Helper to deserialize config and merge File objects from IndexedDB
+const deserializeConfig = async (
+  config: RankingConfig,
+  projectId: string
+): Promise<RankingConfig> => {
+  const fileMap = await projectStorage.loadVideoFiles(
+    projectId,
+    config.videos.filter((v) => v.type === 'file')
+  );
+
+  const restoredVideos = config.videos.map((video) => {
+    if (video.type === 'file' && fileMap.has(video.id)) {
+      return {
+        ...video,
+        file: fileMap.get(video.id),
+      };
+    }
+    return video;
+  });
+
+  // Restore overlay images
+  const overlayImageMap = await projectStorage.loadOverlayImages(
+    projectId,
+    config.overlays || []
+  );
+
+  const restoredOverlays = config.overlays?.map((overlay) => {
+    if (overlayImageMap.has(overlay.id)) {
+      const file = overlayImageMap.get(overlay.id)!;
+      const imageUrl = URL.createObjectURL(file);
+      return {
+        ...overlay,
+        imageFile: file,
+        imageUrl,
+      };
+    }
+    return overlay;
+  });
+
+  // Note: BackgroundMusic files would need similar handling if needed
+  // For now, focusing on video files and overlay images
+
+  return {
+    ...config,
+    videos: restoredVideos,
+    overlays: restoredOverlays,
+  };
+};
+
 export const ProjectManager = ({
   currentConfig,
   onLoadProject,
@@ -19,63 +91,155 @@ export const ProjectManager = ({
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
 
   useEffect(() => {
-    const stored = localStorage.getItem(PROJECT_STORAGE_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored) as Array<Omit<RankingProject, 'lastModified'> & { lastModified: string }>;
-      setProjects(
-        parsed.map((p) => ({
-          ...p,
-          lastModified: new Date(p.lastModified),
-        }))
-      );
-    }
+    const loadProjects = async () => {
+      const stored = localStorage.getItem(PROJECT_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored) as Array<Omit<RankingProject, 'lastModified'> & { lastModified: string }>;
+        setProjects(
+          parsed.map((p) => ({
+            ...p,
+            lastModified: new Date(p.lastModified),
+          }))
+        );
+      }
+    };
+    loadProjects();
   }, []);
 
   useEffect(() => {
-    const autoSave = () => {
-      localStorage.setItem(AUTO_SAVE_KEY, JSON.stringify({
-        config: currentConfig,
-        timestamp: new Date().toISOString(),
-      }));
-      setLastSaved(new Date());
+    const autoSave = async () => {
+      try {
+        const serializedConfig = serializeConfig(currentConfig);
+        localStorage.setItem(AUTO_SAVE_KEY, JSON.stringify({
+          config: serializedConfig,
+          timestamp: new Date().toISOString(),
+        }));
+        
+        // Save video files and overlay images to IndexedDB for auto-save
+        const autoSaveProjectId = 'autosave';
+        await projectStorage.saveVideoFiles(
+          autoSaveProjectId,
+          currentConfig.videos.filter((v) => v.file).map((v) => ({
+            id: v.id,
+            file: v.file!,
+          }))
+        );
+        await projectStorage.saveOverlayImages(
+          autoSaveProjectId,
+          (currentConfig.overlays || []).filter((o) => o.imageFile).map((o) => ({
+            id: o.id,
+            imageFile: o.imageFile!,
+          }))
+        );
+        
+        setLastSaved(new Date());
+      } catch (error) {
+        console.error('Auto-save error:', error);
+      }
     };
 
     const interval = setInterval(autoSave, AUTO_SAVE_INTERVAL);
     return () => clearInterval(interval);
   }, [currentConfig]);
 
-  const saveToStorage = (updatedProjects: RankingProject[]) => {
-    localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(updatedProjects));
-    setProjects(updatedProjects);
+  const saveToStorage = async (updatedProjects: RankingProject[]) => {
+    // Serialize projects (remove File objects) before saving to localStorage
+    const serializedProjects = updatedProjects.map((project) => ({
+      ...project,
+      config: serializeConfig(project.config),
+    }));
+    
+    localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(serializedProjects));
+    // Update state with serialized projects (matching localStorage, but with Date objects)
+    setProjects(updatedProjects.map((p) => ({
+      ...p,
+      config: serializeConfig(p.config),
+    })));
   };
 
-  const handleSaveProject = (name?: string) => {
-    const projectName = name || `Project ${new Date().toLocaleString()}`;
+  const handleSaveProject = async (name?: string) => {
+    try {
+      const projectName = name || `Project ${new Date().toLocaleString()}`;
+      const projectId = `project_${Date.now()}`;
 
-    const newProject: RankingProject = {
-      id: `project_${Date.now()}`,
-      name: projectName,
-      config: currentConfig,
-      lastModified: new Date(),
-      version: 1,
-    };
+      // Save video files to IndexedDB
+      const videosWithFiles = currentConfig.videos
+        .filter((v) => v.file)
+        .map((v) => ({
+          id: v.id,
+          file: v.file!,
+        }));
 
-    saveToStorage([...projects, newProject]);
+      if (videosWithFiles.length > 0) {
+        await projectStorage.saveVideoFiles(projectId, videosWithFiles);
+      }
+
+      // Save overlay images to IndexedDB
+      const overlaysWithImages = (currentConfig.overlays || [])
+        .filter((o) => o.imageFile)
+        .map((o) => ({
+          id: o.id,
+          imageFile: o.imageFile!,
+        }));
+
+      if (overlaysWithImages.length > 0) {
+        await projectStorage.saveOverlayImages(projectId, overlaysWithImages);
+      }
+
+      const newProject: RankingProject = {
+        id: projectId,
+        name: projectName,
+        config: currentConfig,
+        lastModified: new Date(),
+        version: 1,
+      };
+
+      await saveToStorage([...projects, newProject]);
+    } catch (error) {
+      console.error('Error saving project:', error);
+      alert('Failed to save project. Please try again.');
+    }
   };
 
-  const handleLoadProject = (project: RankingProject) => {
-    onLoadProject(project.config);
+  const handleLoadProject = async (project: RankingProject) => {
+    try {
+      const restoredConfig = await deserializeConfig(project.config, project.id);
+      onLoadProject(restoredConfig);
+    } catch (error) {
+      console.error('Error loading project:', error);
+      // Fallback to loading without files
+      onLoadProject(project.config);
+    }
   };
 
-  const handleDeleteProject = (id: string) => {
-    saveToStorage(projects.filter((p) => p.id !== id));
+  const handleDeleteProject = async (id: string) => {
+    try {
+      // Delete files from IndexedDB
+      await projectStorage.deleteProjectFiles(id);
+      // Remove project from localStorage
+      await saveToStorage(projects.filter((p) => p.id !== id));
+    } catch (error) {
+      console.error('Error deleting project:', error);
+      // Still try to remove from localStorage even if IndexedDB delete fails
+      await saveToStorage(projects.filter((p) => p.id !== id));
+    }
   };
 
-  const handleRestoreAutoSave = () => {
-    const autoSave = localStorage.getItem(AUTO_SAVE_KEY);
-    if (autoSave) {
-      const { config } = JSON.parse(autoSave);
-      onLoadProject(config);
+  const handleRestoreAutoSave = async () => {
+    try {
+      const autoSave = localStorage.getItem(AUTO_SAVE_KEY);
+      if (autoSave) {
+        const { config } = JSON.parse(autoSave);
+        const restoredConfig = await deserializeConfig(config, 'autosave');
+        onLoadProject(restoredConfig);
+      }
+    } catch (error) {
+      console.error('Error restoring auto-save:', error);
+      const autoSave = localStorage.getItem(AUTO_SAVE_KEY);
+      if (autoSave) {
+        const { config } = JSON.parse(autoSave);
+        onLoadProject(config);
+      }
     }
   };
 

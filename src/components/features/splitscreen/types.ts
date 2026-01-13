@@ -1,4 +1,3 @@
-import { VideoProperties } from '../../editor/types';
 export type TabType = 'upload' | 'background' | 'subtitle';
 export interface SubtitleTemplate {
   id: string;
@@ -21,6 +20,7 @@ export interface BackgroundVideo {
 export type SubtitlePosition = 'top' | 'center' | 'bottom' | 'custom';
 export type VideoPlacement = 'top' | 'bottom' | 'left' | 'right';
 export type SplitVariant = 'classic' | 'vertical';
+export type BackgroundSource = 'library' | 'upload';
 
 export interface SubtitleCustomPosition {
   x: number;

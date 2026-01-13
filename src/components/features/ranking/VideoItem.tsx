@@ -38,7 +38,7 @@ export const VideoItem = ({
   onMoveUp,
   onMoveDown,
   onDelete,
-}) => {
+}: VideoItemProps) => {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -174,13 +174,51 @@ export const VideoItem = ({
           type="text"
           value={video.link || ''}
           onChange={(e) => handleLinkChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (video.link && video.link.trim()) {
+                handleLinkChange(video.link);
+              }
+            }
+          }}
           placeholder={t('videoRanking.video.linkPlaceholder')}
           className="flex-1 px-3 py-2 bg-zinc-800/80 border border-white/5 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
         />
-        <button className="px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (video.link && video.link.trim()) {
+              handleLinkChange(video.link);
+            }
+          }}
+          className="px-3 py-2 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 rounded-lg transition-colors cursor-pointer"
+          aria-label="Process video link"
+        >
           <ArrowRight size={16} className="text-white" />
         </button>
       </div>
+      
+      {video.link && !validationError && (
+        <div className="mt-3 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg">
+          <div className="flex items-start gap-2">
+            <div className="w-5 h-5 rounded-full bg-blue-500/20 flex items-center justify-center flex-shrink-0 mt-0.5">
+              <span className="text-blue-400 text-xs">✓</span>
+            </div>
+            <div className="flex-1">
+              <p className="text-blue-300 text-xs font-medium mb-1">Link accepted</p>
+              <p className="text-blue-400/80 text-xs">
+                Note: For video export, please download the video and upload it as a file. Direct links from TikTok, Instagram, and YouTube cannot be used directly due to platform restrictions.
+              </p>
+              <div className="mt-2 text-xs text-blue-300/60 break-all">
+                {video.link}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="relative">
         <div className="flex items-center gap-4 my-2">
@@ -225,18 +263,18 @@ export const VideoItem = ({
         />
       </div>
 
-      {video.file && (
-        <div className="mt-4">
-          <ClipTimingControl
-            clipDuration={video.clipDuration || 5}
-            trimStart={video.trimStart || 0}
-            trimEnd={video.trimEnd}
-            videoDuration={video.duration || 30}
-            onDurationChange={handleTimingChange}
-            onTrimChange={handleTrimChange}
-          />
-        </div>
-      )}
+      {/* Clip Duration Control - Always visible for all videos */}
+      <div className="mt-4">
+        <ClipTimingControl
+          clipDuration={video.clipDuration || 5}
+          trimStart={video.trimStart || 0}
+          trimEnd={video.trimEnd}
+          videoDuration={video.duration || 30}
+          onDurationChange={handleTimingChange}
+          onTrimChange={handleTrimChange}
+          allowTrim={!!video.file}
+        />
+      </div>
 
       {video.file && (
         <div className="mt-4">

@@ -2,8 +2,8 @@ type FFmpegProgressCallback = (progress: number) => void;
 type FFmpegLogCallback = (message: string) => void;
 
 type FFmpegApi = {
-  on: (event: 'progress', callback: (data: { progress?: number }) => void) => void;
-  on: (event: 'log', callback: (data: { message?: string }) => void) => void;
+  on(event: 'progress', callback: (data: { progress?: number }) => void): void;
+  on(event: 'log', callback: (data: { message?: string }) => void): void;
   load: (options: { coreURL: string; wasmURL: string }) => Promise<void>;
   writeFile: (name: string, data: Uint8Array) => Promise<void>;
   exec: (args: string[]) => Promise<void>;
@@ -565,6 +565,229 @@ class FFmpegEngine {
         URL.revokeObjectURL(video.src);
       };
     });
+  }
+
+  async exportSplitScreen(
+    mainVideoBlob: Blob,
+    backgroundVideoBlob: Blob,
+    options: {
+      splitVariant: 'vertical' | 'classic';
+      splitRatio: number;
+      subtitles?: {
+        enabled: boolean;
+        scriptText: string;
+        template: {
+          fontFamily: string;
+          color: string;
+          strokeColor: string;
+          strokeWidth: number;
+          bgColor: string;
+          style: 'normal' | 'italic';
+          weight: 'normal' | 'bold' | 'black';
+          transform: 'none' | 'uppercase';
+        };
+        position: 'top' | 'center' | 'bottom' | 'custom';
+        customPosition?: { x: number; y: number };
+        size: number;
+      };
+      mainVolume: number;
+      backgroundVolume: number;
+      durationSeconds: number;
+      fps: number;
+    },
+    onProgress?: FFmpegProgressCallback
+  ): Promise<Blob | null> {
+    await this.ensureLoaded();
+    this.updateState({ isProcessing: true, progress: 0, error: null });
+
+    try {
+      const instance = this.getInstance();
+      const outputWidth = 1080;
+      const outputHeight = 1920;
+      const ratio = Math.max(0.1, Math.min(0.9, options.splitRatio));
+
+      // Write input files
+      if (!fetchFile) throw new Error('FFmpeg modules not loaded');
+      const mainData = await fetchFile(mainVideoBlob);
+      const bgData = await fetchFile(backgroundVideoBlob);
+      
+      await instance.writeFile('main.mp4', mainData);
+      await instance.writeFile('bg.mp4', bgData);
+
+      // Helper function to resolve colors
+      const resolveColor = (color: string): string => {
+        if (color === 'transparent') return '#00000000';
+        if (color.startsWith('var(--color-text-primary)')) return '#FFFFFF';
+        if (color.startsWith('var(--color-brand-primary)')) return '#3B82F6';
+        if (color.startsWith('var(--color-brand-accent)')) return '#F97316';
+        if (color.startsWith('var(--color-brand-secondary)')) return '#8B5CF6';
+        if (color.includes('color-mix')) {
+          // Parse color-mix and return a semi-transparent dark color
+          return '#000000B3'; // rgba(0,0,0,0.7) in hex
+        }
+        return color;
+      };
+
+      // Build filter_complex for split screen
+      let videoFilter = '';
+      
+      if (options.splitVariant === 'vertical') {
+        // Vertical split: main on left, bg on right
+        const splitX = Math.round(outputWidth * ratio);
+        videoFilter = `[0:v]scale=${splitX}:${outputHeight}:force_original_aspect_ratio=increase,crop=${splitX}:${outputHeight}[main_scaled];[1:v]scale=${outputWidth - splitX}:${outputHeight}:force_original_aspect_ratio=increase,crop=${outputWidth - splitX}:${outputHeight}[bg_scaled];[main_scaled][bg_scaled]hstack=inputs=2[v]`;
+      } else {
+        // Horizontal split: main on top, bg on bottom
+        const splitY = Math.round(outputHeight * ratio);
+        videoFilter = `[0:v]scale=${outputWidth}:${splitY}:force_original_aspect_ratio=increase,crop=${outputWidth}:${splitY}[main_scaled];[1:v]scale=${outputWidth}:${outputHeight - splitY}:force_original_aspect_ratio=increase,crop=${outputWidth}:${outputHeight - splitY}[bg_scaled];[main_scaled][bg_scaled]vstack=inputs=2[v]`;
+      }
+
+      // Generate SRT file for subtitles if enabled
+      let srtFileName = '';
+      if (options.subtitles?.enabled && options.subtitles.template && options.subtitles.scriptText.trim()) {
+        const subtitle = options.subtitles;
+        const scriptText = subtitle.scriptText.trim();
+        const words = scriptText.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+        const TARGET_WORDS_PER_SECOND = 1.2;
+        const maxWords = 6;
+        
+        // Generate SRT content with time-based subtitle segments
+        let srtContent = '';
+        let subtitleIndex = 1;
+        const totalDuration = options.durationSeconds;
+        
+        for (let time = 0; time < totalDuration; time += 0.5) {
+          const wordIndex = Math.floor(time * TARGET_WORDS_PER_SECOND);
+          if (wordIndex < words.length) {
+            const start = wordIndex;
+            const end = Math.min(words.length, start + maxWords);
+            const subtitleWords = words.slice(start, end);
+            
+            if (subtitleWords.length > 0) {
+              const startTime = this.formatSRTTime(time);
+              const endTime = this.formatSRTTime(Math.min(time + 0.5, totalDuration));
+              let text = subtitleWords.join(' ');
+              
+              // Apply transform
+              if (subtitle.template.transform === 'uppercase') {
+                text = text.toUpperCase();
+              }
+              
+              srtContent += `${subtitleIndex}\n${startTime} --> ${endTime}\n${text}\n\n`;
+              subtitleIndex++;
+            }
+          }
+        }
+        
+        if (srtContent) {
+          srtFileName = 'subtitles.srt';
+          const srtData = new TextEncoder().encode(srtContent);
+          await instance.writeFile(srtFileName, srtData);
+          
+          // Calculate subtitle position for SRT alignment
+          let alignment = '2'; // bottom center by default
+          if (subtitle.position === 'top') {
+            alignment = '8'; // top center
+          } else if (subtitle.position === 'center') {
+            alignment = '5'; // middle center
+          }
+          
+          // Add subtitles filter using subtitles filter (better than drawtext for timing)
+          const fontSize = Math.max(36, Math.round(subtitle.size * 2));
+          const textColor = subtitle.template.color === 'gradient' || subtitle.template.color === 'split' 
+            ? 'FFFFFF' 
+            : this.colorToSRTColor(resolveColor(subtitle.template.color));
+          const strokeColor = this.colorToSRTColor(resolveColor(subtitle.template.strokeColor));
+          const strokeWidth = subtitle.template.strokeWidth * 2;
+          
+          videoFilter += `;[v]subtitles=${srtFileName}:force_style='FontSize=${fontSize},PrimaryColour=&H${textColor},OutlineColour=&H${strokeColor},Outline=${strokeWidth},Alignment=${alignment}'[vout]`;
+        } else {
+          videoFilter += `[vout]`;
+        }
+      } else {
+        videoFilter += `[vout]`;
+      }
+
+      // Build audio filter
+      let audioFilter = '';
+      if (options.backgroundVolume > 0) {
+        audioFilter = `[0:a]volume=${options.mainVolume}[a0];[1:a]volume=${options.backgroundVolume}[a1];[a0][a1]amix=inputs=2:duration=longest[aout]`;
+      } else {
+        audioFilter = `[0:a]volume=${options.mainVolume}[aout]`;
+      }
+
+      // Combine filters
+      const filterComplex = `${videoFilter};${audioFilter}`;
+
+      // Build FFmpeg command
+      const args: string[] = [
+        '-i', 'main.mp4',
+        '-i', 'bg.mp4',
+        '-filter_complex', filterComplex,
+        '-map', '[vout]',
+        '-map', '[aout]',
+        '-c:v', 'libx264',
+        '-preset', 'medium',
+        '-crf', '23',
+        '-pix_fmt', 'yuv420p',
+        '-s', `${outputWidth}x${outputHeight}`,
+        '-r', options.fps.toString(),
+        '-t', options.durationSeconds.toString(),
+        '-c:a', 'aac',
+        '-b:a', '192k',
+        '-movflags', '+faststart',
+        '-y', 'output.mp4'
+      ];
+
+      // Set up progress tracking
+      if (onProgress) {
+        instance.on('progress', (data: { progress?: number }) => {
+          if (data.progress !== undefined) {
+            onProgress(data.progress);
+          }
+        });
+      }
+
+      await instance.exec(args);
+
+      const outputData = await instance.readFile('output.mp4');
+      const outputBlob = new Blob([outputData.buffer as ArrayBuffer], { type: 'video/mp4' });
+
+      // Cleanup
+      const filesToClean = ['main.mp4', 'bg.mp4', 'output.mp4'];
+      if (srtFileName) filesToClean.push(srtFileName);
+      await this.cleanupFiles(instance, filesToClean);
+
+      this.updateState({ isProcessing: false, progress: 100 });
+      return outputBlob;
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Split screen export failed';
+      this.updateState({ isProcessing: false, error: errorMessage });
+      return null;
+    }
+  }
+
+  private formatSRTTime(seconds: number): string {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = Math.floor(seconds % 60);
+    const milliseconds = Math.floor((seconds % 1) * 1000);
+    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')},${milliseconds.toString().padStart(3, '0')}`;
+  }
+
+  private colorToSRTColor(color: string): string {
+    // Convert hex color to SRT format (BGR, not RGB)
+    if (color.startsWith('#')) {
+      const hex = color.replace('#', '');
+      if (hex.length === 6) {
+        const r = hex.substring(0, 2);
+        const g = hex.substring(2, 4);
+        const b = hex.substring(4, 6);
+        // SRT uses BGR format
+        return `${b}${g}${r}`;
+      }
+    }
+    // Default to white
+    return 'FFFFFF';
   }
 
   private updateState(updates: Partial<FFmpegEngineState>): void {

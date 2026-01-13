@@ -100,6 +100,7 @@ export interface RankingConfig {
   backgroundMusic?: BackgroundMusic;
   exportSettings: ExportSettings;
   rankingStyle?: RankingStyle;
+  rankingGraphic?: RankingGraphic;
   overlays?: Overlay[];
 }
 
@@ -137,6 +138,7 @@ export interface Overlay {
   };
   content?: string;
   imageUrl?: string;
+  imageFile?: File; // File object for persistence
   style?: Record<string, string>;
   animation?: {
     type: string;

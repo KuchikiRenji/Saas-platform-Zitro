@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { ChevronRight, User as UserIcon, Mail, MapPin, Shield, CreditCard } from 'lucide-react';
+import { ChevronRight, User as UserIcon, Mail, MapPin, Shield, CreditCard, Zap } from 'lucide-react';
 import { ViewType } from '../../../types';
 import { useTranslation } from '../../../hooks/useTranslation';
-import { useAuth } from '../../../hooks/useAuth';
+import { useAuth } from '../../../contexts/AuthContext';
 import { useCredits } from '../../../hooks/useCredits';
 import { useSubscription } from '../../../hooks/useSubscription';
 

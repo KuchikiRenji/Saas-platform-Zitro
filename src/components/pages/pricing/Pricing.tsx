@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Sparkles, ChevronRight, Loader2, User, Star, Crown, ArrowLeft } from 'lucide-react';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { useSubscription } from '../../../hooks/useSubscription';
-import { useAuth } from '../../../hooks/useAuth';
+import { useAuth } from '../../../contexts/AuthContext';
 import { supabase, SUPABASE_CONFIGURED, invokeEdgeFunction } from '../../../lib/supabase';
 import { SUPABASE_CONFIG } from '../../../constants/apiKeys';
 import { FeaturesComparisonSection } from '../landing/sections/FeaturesComparisonSection';
@@ -51,6 +51,23 @@ export const Pricing = ({ onBack }: PricingProps) => {
 
   const searchParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const isPaywallReason = searchParams.get('reason') === 'paywall';
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Handle success parameter from payment redirect
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('success') === 'true') {
+        setSuccessMessage('Payment successful! Your subscription is being activated.');
+        // Clean up URL without reloading
+        urlParams.delete('success');
+        const newUrl = window.location.pathname + (urlParams.toString() ? `?${urlParams.toString()}` : '');
+        window.history.replaceState({}, '', newUrl);
+        // Clear success message after 5 seconds
+        setTimeout(() => setSuccessMessage(null), 5000);
+      }
+    }
+  }, []);
 
   // Monitor auth state changes for debugging and auto-clear wait messages
   useEffect(() => {
@@ -69,13 +86,11 @@ export const Pricing = ({ onBack }: PricingProps) => {
       // Check both hook state and direct session
       const hasSessionFromHook = !!session?.access_token;
       
-      // Also check direct session as fallback
-      supabase.auth.getSession().then(({ data: { session: directSession } }) => {
-        if (hasSessionFromHook || directSession?.access_token) {
-          console.log('✅ Session detected, clearing wait message');
-          setErrorMessage(null);
-        }
-      });
+      // Use centralized auth state - no need for direct session check
+      if (hasSessionFromHook) {
+        console.log('✅ Session detected from auth context, clearing wait message');
+        setErrorMessage(null);
+      }
     }
   }, [user, session, authLoading, errorMessage]);
 
@@ -209,64 +224,46 @@ export const Pricing = ({ onBack }: PricingProps) => {
   const handleSubscribe = async (planId: string) => {
     console.log('🔘 handleSubscribe called with planId:', planId);
     
-    // Check login information without refreshing the page
+    // Prevent any navigation or page reload - stay on pricing page
     console.log('🔍 Checking saved login information...');
     
-    // Wait a moment for any pending auth state updates
-    await new Promise(resolve => setTimeout(resolve, 100));
-    
-    // Check if user is logged in
-    let directSessionFound = false;
-    try {
-      const { data: { session: directSession }, error: sessionError } = await supabase.auth.getSession();
-      console.log('🔍 Direct session check:', {
-        hasDirectSession: !!directSession,
-        hasAccessToken: !!directSession?.access_token,
-        userId: directSession?.user?.id,
-        sessionError: sessionError?.message,
-        authLoading
-      });
-      
-      if (directSession?.access_token && directSession?.user) {
-        console.log('✅ Login information found - user is authenticated');
-        directSessionFound = true;
-        setErrorMessage(null);
-      }
-    } catch (err) {
-      console.error('❌ Error checking session:', err);
+    // Wait for auth to finish loading if it's still loading
+    let waitCount = 0;
+    while (authLoading && waitCount < 20) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      waitCount++;
     }
-
-    // Check auth state from hook
+    
+    // Check auth state from centralized context - stay on same page
     const hasUser = !!user;
     const hasValidSession = !!session?.access_token;
     const hasValidToken = hasUser && hasValidSession;
     
-    console.log('🔐 Login status:', {
+    console.log('🔐 Login status from auth context:', {
       hasUser,
       hasValidSession,
       hasValidToken,
       authLoading,
-      directSessionFound,
       userId: user?.id
     });
     
-    // If user is not logged in, show error and stop
-    if (!hasValidToken && !directSessionFound) {
+    // If user is not logged in, show error and stop - DO NOT NAVIGATE
+    if (!hasValidToken) {
       if (!hasUser) {
-        console.warn('⚠️ No user found - login required');
+        console.warn('⚠️ No user found - login required (staying on pricing page)');
         setErrorMessage(t('paywall.loginRequired'));
       } else if (!hasValidSession) {
-        console.warn('⚠️ No valid session found - session may have expired');
+        console.warn('⚠️ No valid session found - session may have expired (staying on pricing page)');
         setErrorMessage('Your session has expired. Please log out and log back in, then try again.');
       } else {
-        console.warn('⚠️ Invalid token state');
+        console.warn('⚠️ Invalid token state (staying on pricing page)');
         setErrorMessage(t('paywall.loginRequired'));
       }
       return;
     }
     
-    // User is logged in - proceed with subscription
-    console.log('✅ Login information verified - proceeding with subscription');
+    // User is logged in - proceed with subscription on same page
+    console.log('✅ Login information verified - proceeding with subscription (staying on pricing page)');
     proceedWithSubscription(planId);
   };
 
@@ -286,16 +283,22 @@ export const Pricing = ({ onBack }: PricingProps) => {
     setErrorMessage(null);
     
     try {
-      const result = await invokeEdgeFunction<{ url?: string }>('square-create-subscription-checkout', {
+      // Create subscription and send invoice email - stays on same page
+      // No windows opened, no redirects - user stays on pricing page with auth preserved
+      await invokeEdgeFunction<{ url?: string }>('square-create-subscription-checkout', {
         plan_id: planId,
         interval: isAnnual ? 'annual' : 'monthly'
-      });
+      }); 
 
-      if (result?.url) {
-        window.location.href = result.url;
-        return;
-      }
-      setErrorMessage(t('common.error'));
+      // Subscription created and invoice email sent successfully
+      console.log('✅ Subscription created - invoice sent to email');
+      setProcessingPlanId(null);
+      setSuccessMessage('Subscription request received! Please check your email for the invoice and payment instructions.');
+      
+      // Clear success message after 10 seconds
+      setTimeout(() => {
+        setSuccessMessage(null);
+      }, 10000);
     } catch (err) {
       // Improve error message handling to avoid confusion with user registration
       let errorMessage = err instanceof Error ? err.message : t('common.error');
@@ -380,6 +383,15 @@ export const Pricing = ({ onBack }: PricingProps) => {
           <div className={styles.paywallText}>
             <h2>{t('common.error')}</h2>
             <p>{errorMessage}</p>
+          </div>
+        </div>
+      )}
+
+      {successMessage && (
+        <div className={styles.paywallAlert} style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', borderColor: 'rgba(34, 197, 94, 0.3)' }} role="alert" aria-live="polite">
+          <div className={styles.paywallText}>
+            <h2 style={{ color: '#22c55e' }}>Success!</h2>
+            <p style={{ color: '#86efac' }}>{successMessage}</p>
           </div>
         </div>
       )}
@@ -494,6 +506,7 @@ export const Pricing = ({ onBack }: PricingProps) => {
                   </ul>
 
                   <button
+                    type="button"
                     className={`${styles.planButton} ${isCurrent ? styles.planButtonCurrent : ''}`}
                     onClick={(e) => {
                       e.preventDefault();

@@ -6,6 +6,13 @@ import { RankingConfig, VideoSource, RichTextFormat } from './types';
 import { RankingConfigPanel } from './RankingConfig';
 import { RankingPreview } from './RankingPreview';
 import { createVideoBlob, downloadBlob, generateFilename, ExportProgress } from '../../../utils/videoExport';
+import {
+  applyEasing,
+  getTransitionProgress,
+  isInTransition,
+  applyTransitionToCanvas,
+} from './transitionUtils';
+import { renderRankingOnCanvas } from './rankingGraphicsUtils';
 
 const VIDEO_DURATION_PER_CLIP_SECONDS = 5;
 
@@ -54,10 +61,10 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [generationProgress, setGenerationProgress] = useState(0);
   const [isGenerated, setIsGenerated] = useState(false);
   const [exportedBlob, setExportedBlob] = useState<Blob | null>(null);
   const [titlePosition, setTitlePosition] = useState({ x: 50, y: 8 });
+  const [generationProgress, setGenerationProgress] = useState(0);
   const generationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const videosWithSrc = config.videos.filter(v => v.link || v.file);
   const duration = videosWithSrc.reduce((total, video) => {
@@ -130,15 +137,22 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
     }));
   }, []);
   const handleAddVideo = useCallback(() => {
-    const newVideo: VideoSource = {
-      id: `video_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      type: 'link',
-      clipDuration: 5,
-    };
-    setConfig((prev) => ({
-      ...prev,
-      videos: [...prev.videos, newVideo],
-    }));
+    const MAX_VIDEOS = 5;
+    setConfig((prev) => {
+      // Check if we can add more videos
+      if (prev.videos.length >= MAX_VIDEOS) {
+        return prev; // Don't add more videos if limit reached
+      }
+      const newVideo: VideoSource = {
+        id: `video_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        type: 'link',
+        clipDuration: 5,
+      };
+      return {
+        ...prev,
+        videos: [...prev.videos, newVideo],
+      };
+    });
   }, []);
   const handleSeek = useCallback((time: number) => {
     setCurrentTime(time);
@@ -147,18 +161,25 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
     setTitlePosition({ x, y });
   }, []);
   const handleGenerate = useCallback(async () => {
-    // Check for videos with either files OR links
-    const videosWithContent = config.videos.filter((v) => v.file || v.link);
-    if (videosWithContent.length === 0) {
+    const exportVideos = config.videos.filter((v) => v.file || v.link);
+    if (exportVideos.length === 0) {
+      alert('Please add at least one video before generating.');
       return;
     }
+    
+    // Check if we have any uploaded files (links can't be exported)
+    const hasUploadedFiles = exportVideos.some((v) => v.file);
+    if (!hasUploadedFiles) {
+      alert('Please upload video files (not links) to generate the video. Link videos cannot be exported directly.');
+      return;
+    }
+    
     if (!requireSubscription('Video Ranking')) {
       return;
     }
     
     // Start loading screen immediately - show for 5 seconds minimum (frontend-only)
     setIsGenerating(true);
-    setGenerationProgress(0);
     setExportedBlob(null);
     
     // Track start time to ensure minimum 5 second display
@@ -186,11 +207,11 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
     }, 100);
     
     // Check if we have files to process (for backend processing)
-    const exportVideos = config.videos.filter((v) => v.file);
+    const videosWithFiles = config.videos.filter((v) => v.file);
     
     // If only links are provided (no files), show loading screen for 5 seconds then stop
     // This is frontend-only behavior regardless of backend
-    if (exportVideos.length === 0 && videosWithContent.some(v => v.link)) {
+    if (videosWithFiles.length === 0 && exportVideos.some(v => v.link)) {
       // Wait for minimum display time (5 seconds)
       await new Promise(resolve => setTimeout(resolve, minDisplayTime));
       
@@ -222,22 +243,90 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       return;
     }
     const loadedVideos: HTMLVideoElement[] = [];
+    const blobUrls: string[] = [];
+    
     for (const video of exportVideos) {
       const videoEl = document.createElement('video');
       videoEl.crossOrigin = 'anonymous';
-      if (video.file) {
-        videoEl.src = URL.createObjectURL(video.file);
-      } else if (video.link) {
-        videoEl.src = video.link;
-      }
       videoEl.muted = true;
       videoEl.playsInline = true;
-      await new Promise<void>((resolve) => {
-        videoEl.onloadeddata = () => resolve();
-        videoEl.onerror = () => resolve();
+      videoEl.preload = 'auto';
+      
+      if (video.file) {
+        const blobUrl = URL.createObjectURL(video.file);
+        blobUrls.push(blobUrl);
+        videoEl.src = blobUrl;
+      } else if (video.link) {
+        // Skip link videos for export - they can't be used directly
+        console.warn('Skipping link video for export:', video.link);
+        continue;
+      } else {
+        continue;
+      }
+      
+      // Wait for video to be fully loaded and ready
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          reject(new Error(`Video loading timeout for ${video.id}`));
+        }, 30000); // 30 second timeout
+        
+        const onLoadedData = () => {
+          if (videoEl.readyState >= 2) {
+            clearTimeout(timeout);
+            videoEl.removeEventListener('loadeddata', onLoadedData);
+            videoEl.removeEventListener('error', onError);
+            resolve();
+          }
+        };
+        
+        const onError = () => {
+          clearTimeout(timeout);
+          videoEl.removeEventListener('loadeddata', onLoadedData);
+          videoEl.removeEventListener('error', onError);
+          reject(new Error(`Failed to load video ${video.id}`));
+        };
+        
+        videoEl.addEventListener('loadeddata', onLoadedData);
+        videoEl.addEventListener('error', onError);
         videoEl.load();
       });
+      
+      // Ensure video metadata is loaded
+      if (videoEl.readyState < 2) {
+        await new Promise<void>((resolve, reject) => {
+          let attempts = 0;
+          const maxAttempts = 300; // 30 seconds max
+          const checkReady = () => {
+            attempts++;
+            if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+              resolve();
+            } else if (attempts >= maxAttempts) {
+              reject(new Error(`Video ${video.id} failed to load metadata`));
+            } else {
+              setTimeout(checkReady, 100);
+            }
+          };
+          checkReady();
+        });
+      }
+      
+      // Verify video has valid dimensions
+      if (videoEl.videoWidth === 0 || videoEl.videoHeight === 0) {
+        throw new Error(`Video ${video.id} has invalid dimensions`);
+      }
+      
       loadedVideos.push(videoEl);
+    }
+    
+    if (loadedVideos.length === 0) {
+      const elapsedTime = Date.now() - startTime;
+      const remainingTime = Math.max(0, minDisplayTime - elapsedTime);
+      if (remainingTime > 0) {
+        await new Promise(resolve => setTimeout(resolve, remainingTime));
+      }
+      setIsGenerating(false);
+      alert('No valid video files to export. Please upload video files (links cannot be exported directly).');
+      return;
     }
     const exportConfig = {
       width: 1080,
@@ -247,33 +336,263 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       audioBitrate: 128000,
       format: 'webm' as const,
     };
-    const totalDurationMs = exportVideos.length * VIDEO_DURATION_PER_CLIP_SECONDS * 1000;
-    const timePerVideo = VIDEO_DURATION_PER_CLIP_SECONDS;
-    const renderFrame = (currentTimeSeconds: number) => {
+    // Calculate total duration based on clipDuration of each video
+    let accumulatedTime = 0;
+    const videoTimeRanges: Array<{ start: number; end: number; videoIndex: number; clipDuration: number }> = [];
+    exportVideos.forEach((video, index) => {
+      const clipDuration = video.clipDuration || VIDEO_DURATION_PER_CLIP_SECONDS;
+      videoTimeRanges.push({
+        start: accumulatedTime,
+        end: accumulatedTime + clipDuration,
+        videoIndex: index,
+        clipDuration,
+      });
+      accumulatedTime += clipDuration;
+    });
+    const totalDurationMs = accumulatedTime * 1000;
+    
+    // Helper to wait for video seek to complete
+    const waitForVideoSeek = (video: HTMLVideoElement, targetTime: number): Promise<void> => {
+      return new Promise((resolve) => {
+        if (Math.abs(video.currentTime - targetTime) <= 0.05) {
+          // Already at correct time
+          resolve();
+          return;
+        }
+        
+        const onSeeked = () => {
+          video.removeEventListener('seeked', onSeeked);
+          // Small delay to ensure frame is ready
+          setTimeout(resolve, 10);
+        };
+        
+        const onError = () => {
+          video.removeEventListener('error', onError);
+          resolve(); // Continue even if seek fails
+        };
+        
+        video.addEventListener('seeked', onSeeked, { once: true });
+        video.addEventListener('error', onError, { once: true });
+        
+        try {
+          video.currentTime = targetTime;
+        } catch (e) {
+          // If seek fails immediately, resolve anyway
+          video.removeEventListener('seeked', onSeeked);
+          video.removeEventListener('error', onError);
+          resolve();
+        }
+        
+        // Timeout fallback
+        setTimeout(() => {
+          video.removeEventListener('seeked', onSeeked);
+          video.removeEventListener('error', onError);
+          resolve();
+        }, 500);
+      });
+    };
+    
+    const renderFrame = async (currentTimeSeconds: number) => {
       ctx.fillStyle = config.background;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      const currentVideoIndex = Math.min(
-        Math.floor(currentTimeSeconds / timePerVideo),
-        loadedVideos.length - 1
-      );
-      const currentVideo = loadedVideos[currentVideoIndex];
-      if (currentVideo && currentVideo.readyState >= 2) {
-        const videoAreaHeight = (config.videoHeight / 100) * canvas.height;
-        const videoAreaY = canvas.height - videoAreaHeight;
-        const videoAspect = currentVideo.videoWidth / currentVideo.videoHeight;
-        const areaAspect = canvas.width / videoAreaHeight;
-        let drawWidth = canvas.width;
-        let drawHeight = videoAreaHeight;
-        let drawX = 0;
-        let drawY = videoAreaY;
-        if (videoAspect > areaAspect) {
-          drawHeight = canvas.width / videoAspect;
-          drawY = videoAreaY + (videoAreaHeight - drawHeight) / 2;
-        } else {
-          drawWidth = videoAreaHeight * videoAspect;
-          drawX = (canvas.width - drawWidth) / 2;
+      
+      const videoAreaHeight = (config.videoHeight / 100) * canvas.height;
+      const videoAreaY = canvas.height - videoAreaHeight;
+      
+      // Check for transition
+      const transitionDuration = config.transitionSettings.duration;
+      let inTransition = false;
+      let fromVideoIndex = -1;
+      let toVideoIndex = -1;
+      let transitionProgress = 0;
+      
+      // Track current range for captions
+      let currentRange: { start: number; end: number; videoIndex: number; clipDuration: number } | undefined;
+      
+      if (config.transitionSettings.type !== 'none' && transitionDuration > 0) {
+        for (let i = 0; i < videoTimeRanges.length - 1; i++) {
+          const range = videoTimeRanges[i];
+          const videoEndTime = range.end;
+          
+          if (isInTransition(currentTimeSeconds, videoEndTime, transitionDuration)) {
+            inTransition = true;
+            fromVideoIndex = i;
+            toVideoIndex = i + 1;
+            const rawProgress = getTransitionProgress(currentTimeSeconds, videoEndTime, transitionDuration);
+            transitionProgress = applyEasing(rawProgress, config.transitionSettings.timingFunction);
+            break;
+          }
         }
-        ctx.drawImage(currentVideo, drawX, drawY, drawWidth, drawHeight);
+      }
+      
+      // Render current video or transition
+      if (inTransition && fromVideoIndex >= 0 && toVideoIndex < loadedVideos.length) {
+        const fromVideo = loadedVideos[fromVideoIndex];
+        const toVideo = loadedVideos[toVideoIndex];
+        const fromRange = videoTimeRanges[fromVideoIndex];
+        const toRange = videoTimeRanges[toVideoIndex];
+        // Set currentRange for captions (use "to" video during transition)
+        currentRange = toRange;
+        
+        // Calculate video positions
+        const getVideoDrawParams = (video: HTMLVideoElement) => {
+          if (!video || video.readyState < 2) return null;
+          const videoAspect = video.videoWidth / video.videoHeight;
+          const areaAspect = canvas.width / videoAreaHeight;
+          let drawWidth = canvas.width;
+          let drawHeight = videoAreaHeight;
+          let drawX = 0;
+          let drawY = videoAreaY;
+          if (videoAspect > areaAspect) {
+            drawHeight = canvas.width / videoAspect;
+            drawY = videoAreaY + (videoAreaHeight - drawHeight) / 2;
+          } else {
+            drawWidth = videoAreaHeight * videoAspect;
+            drawX = (canvas.width - drawWidth) / 2;
+          }
+          return { drawX, drawY, drawWidth, drawHeight };
+        };
+        
+        // Render "from" video
+        if (fromVideo && fromVideo.readyState >= 2 && fromVideo.videoWidth > 0 && fromVideo.videoHeight > 0) {
+          const timeInClip = currentTimeSeconds - fromRange.start;
+          const trimStart = exportVideos[fromVideoIndex].trimStart || 0;
+          const targetTime = Math.max(0, Math.min(trimStart + timeInClip, fromVideo.duration || Infinity));
+          
+          // Wait for video seek to complete
+          await waitForVideoSeek(fromVideo, targetTime);
+          
+          const fromParams = getVideoDrawParams(fromVideo);
+          if (fromParams) {
+            ctx.save();
+            
+            // Apply transition effect (from video perspective)
+            // For "from" video: progress increases = less visible (reverse progress)
+            if (config.transitionSettings.type === 'fade') {
+              ctx.globalAlpha = 1 - transitionProgress;
+            } else if (config.transitionSettings.type.startsWith('wipe-')) {
+              ctx.globalAlpha = 1;
+              // For wipe, "from" video gets clipped more as progress increases
+              applyTransitionToCanvas(
+                ctx,
+                config.transitionSettings.type,
+                1 - transitionProgress, // Reverse: 1 = fully visible, 0 = fully hidden
+                canvas.width,
+                canvas.height,
+                fromParams.drawX,
+                fromParams.drawY,
+                fromParams.drawWidth,
+                fromParams.drawHeight
+              );
+            } else {
+              ctx.globalAlpha = 1;
+              // For other transitions, use reverse progress for "from" video
+              applyTransitionToCanvas(
+                ctx,
+                config.transitionSettings.type,
+                1 - transitionProgress,
+                canvas.width,
+                canvas.height,
+                fromParams.drawX,
+                fromParams.drawY,
+                fromParams.drawWidth,
+                fromParams.drawHeight
+              );
+            }
+            
+            try {
+              ctx.drawImage(fromVideo, fromParams.drawX, fromParams.drawY, fromParams.drawWidth, fromParams.drawHeight);
+            } catch (e) {
+              console.warn('Failed to draw from video frame:', e);
+            }
+            ctx.restore();
+          }
+        }
+        
+        // Render "to" video
+        if (toVideo && toVideo.readyState >= 2 && toVideo.videoWidth > 0 && toVideo.videoHeight > 0) {
+          const timeInClip = currentTimeSeconds - toRange.start;
+          const trimStart = exportVideos[toVideoIndex].trimStart || 0;
+          const targetTime = Math.max(0, Math.min(trimStart + Math.max(0, timeInClip), toVideo.duration || Infinity));
+          
+          // Wait for video seek to complete
+          await waitForVideoSeek(toVideo, targetTime);
+          
+          const toParams = getVideoDrawParams(toVideo);
+          if (toParams) {
+            ctx.save();
+            
+            // Apply transition effect (to video perspective)
+            // For "to" video, progress increases = more visible
+            if (config.transitionSettings.type === 'fade') {
+              ctx.globalAlpha = transitionProgress;
+            } else {
+              ctx.globalAlpha = 1;
+              // For "to" video, pass progress directly (0 = hidden, 1 = fully visible)
+              applyTransitionToCanvas(
+                ctx,
+                config.transitionSettings.type,
+                transitionProgress,
+                canvas.width,
+                canvas.height,
+                toParams.drawX,
+                toParams.drawY,
+                toParams.drawWidth,
+                toParams.drawHeight
+              );
+            }
+            
+            try {
+              ctx.drawImage(toVideo, toParams.drawX, toParams.drawY, toParams.drawWidth, toParams.drawHeight);
+            } catch (e) {
+              console.warn('Failed to draw to video frame:', e);
+            }
+            ctx.restore();
+          }
+        }
+      } else {
+        // Normal rendering - no transition
+        currentRange = videoTimeRanges.find(
+          (range) => currentTimeSeconds >= range.start && currentTimeSeconds < range.end
+        );
+        
+        if (currentRange && currentRange.videoIndex < loadedVideos.length) {
+          const currentVideo = loadedVideos[currentRange.videoIndex];
+          if (currentVideo && currentVideo.readyState >= 2 && currentVideo.videoWidth > 0 && currentVideo.videoHeight > 0) {
+            // Seek video to the correct position within this clip
+            const timeInClip = currentTimeSeconds - currentRange.start;
+            const trimStart = exportVideos[currentRange.videoIndex].trimStart || 0;
+            const targetTime = Math.max(0, Math.min(trimStart + timeInClip, currentVideo.duration || Infinity));
+            
+            // Wait for video seek to complete
+            await waitForVideoSeek(currentVideo, targetTime);
+            
+            const videoAspect = currentVideo.videoWidth / currentVideo.videoHeight;
+            if (videoAspect > 0 && !isNaN(videoAspect) && isFinite(videoAspect)) {
+              const areaAspect = canvas.width / videoAreaHeight;
+              let drawWidth = canvas.width;
+              let drawHeight = videoAreaHeight;
+              let drawX = 0;
+              let drawY = videoAreaY;
+              if (videoAspect > areaAspect) {
+                drawHeight = canvas.width / videoAspect;
+                drawY = videoAreaY + (videoAreaHeight - drawHeight) / 2;
+              } else {
+                drawWidth = videoAreaHeight * videoAspect;
+                drawX = (canvas.width - drawWidth) / 2;
+              }
+              ctx.globalAlpha = 1;
+              try {
+                ctx.drawImage(currentVideo, drawX, drawY, drawWidth, drawHeight);
+              } catch (e) {
+                // If drawImage fails, draw a placeholder
+                ctx.fillStyle = config.background;
+                ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+                console.warn('Failed to draw video frame:', e);
+              }
+            }
+          }
+        }
       }
       if (config.title) {
         ctx.save();
@@ -291,33 +610,164 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         ctx.fillText(config.title, titleX, titleY);
         ctx.restore();
       }
-      if (config.captionsEnabled && loadedVideos.length > 0) {
+      if (config.captionsEnabled && loadedVideos.length > 0 && currentRange) {
         ctx.save();
         ctx.font = 'bold 32px Inter';
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-        const captionText = `Video ${currentVideoIndex + 1} of ${loadedVideos.length}`;
+        const captionText = `Video ${currentRange.videoIndex + 1} of ${loadedVideos.length}`;
         const captionWidth = ctx.measureText(captionText).width + 40;
         ctx.fillRect((canvas.width - captionWidth) / 2, canvas.height - 100, captionWidth, 50);
         ctx.fillStyle = '#ffffff';
         ctx.fillText(captionText, canvas.width / 2, canvas.height - 65);
         ctx.restore();
       }
+      
+      // Render ranking graphics if enabled
+      if (config.rankingGraphic && currentRange) {
+        try {
+          // Pass video time to graphic for consistent animation timing
+          const graphicWithTime = {
+            ...config.rankingGraphic,
+            __videoTimeSeconds: currentTimeSeconds,
+          };
+          renderRankingOnCanvas(
+            ctx,
+            currentRange.videoIndex + 1,
+            graphicWithTime as any,
+            canvas.width,
+            canvas.height
+          );
+        } catch (error) {
+          console.error('Error rendering ranking graphic:', error);
+        }
+      }
     };
+    // Set up audio context for background music
+    let audioContext: AudioContext | null = null;
+    let backgroundMusicAudio: HTMLAudioElement | null = null;
+    let backgroundMusicSource: MediaElementAudioSourceNode | null = null;
+    let backgroundMusicGain: GainNode | null = null;
+
+    if (config.backgroundMusic?.url) {
+      try {
+        audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+        
+        // Create audio element for background music
+        backgroundMusicAudio = document.createElement('audio');
+        backgroundMusicAudio.src = config.backgroundMusic.url;
+        backgroundMusicAudio.loop = true;
+        backgroundMusicAudio.preload = 'auto';
+        backgroundMusicAudio.muted = false;
+        
+        // Wait for audio to be ready
+        await new Promise<void>((resolve, reject) => {
+          if (!backgroundMusicAudio) {
+            reject(new Error('Audio element not created'));
+            return;
+          }
+          backgroundMusicAudio.oncanplaythrough = () => resolve();
+          backgroundMusicAudio.onerror = () => reject(new Error('Failed to load audio'));
+          backgroundMusicAudio.load();
+        });
+
+        // Create media element source (this connects the audio element to Web Audio API)
+        backgroundMusicSource = audioContext.createMediaElementSource(backgroundMusicAudio);
+        
+        // Create gain node for volume control
+        backgroundMusicGain = audioContext.createGain();
+        
+        // Connect: source -> gain -> destination (for MediaStream)
+        backgroundMusicSource.connect(backgroundMusicGain);
+
+        // Set initial volume
+        const baseVolume = (config.backgroundMusic.volume || 50) / 100;
+        backgroundMusicGain.gain.value = baseVolume;
+      } catch (error) {
+        console.warn('Failed to load background music:', error);
+        // Continue without audio if music fails to load
+        backgroundMusicAudio = null;
+        backgroundMusicSource = null;
+        backgroundMusicGain = null;
+      }
+    }
+
     try {
+      // Start background music if available
+      if (backgroundMusicAudio && audioContext) {
+        if (audioContext.state === 'suspended') {
+          await audioContext.resume();
+        }
+        // Start playing the audio element
+        try {
+          await backgroundMusicAudio.play();
+        } catch (error) {
+          console.warn('Failed to play background music:', error);
+        }
+      }
+
+      // Create audio destination and connect background music if available
+      let audioDestination: MediaStreamAudioDestinationNode | null = null;
+      if (audioContext && backgroundMusicGain) {
+        audioDestination = audioContext.createMediaStreamDestination();
+        backgroundMusicGain.connect(audioDestination);
+      }
+
       const blob = await createVideoBlob(
         canvas,
-        null,
+        audioContext,
         totalDurationMs,
         exportConfig,
-        (progress: ExportProgress) => setGenerationProgress(progress.progress),
-        renderFrame
+        (_progress: ExportProgress) => {
+          // Update background music volume based on progress for fade in/out
+          if (backgroundMusicGain && config.backgroundMusic) {
+            const progress = _progress.progress / 100;
+            const currentTimeSeconds = (progress * totalDurationMs) / 1000;
+            const baseVolume = (config.backgroundMusic.volume || 50) / 100;
+            let currentVolume = baseVolume;
+
+            // Fade in
+            if (config.backgroundMusic.fadeIn && currentTimeSeconds < 2) {
+              currentVolume = baseVolume * Math.min(currentTimeSeconds / 2, 1);
+            }
+
+            // Fade out
+            const totalDurationSeconds = totalDurationMs / 1000;
+            if (config.backgroundMusic.fadeOut && currentTimeSeconds > totalDurationSeconds - 2) {
+              const fadeOutStart = totalDurationSeconds - 2;
+              const fadeOutProgress = (currentTimeSeconds - fadeOutStart) / 2;
+              currentVolume = baseVolume * (1 - Math.min(fadeOutProgress, 1));
+            }
+
+            backgroundMusicGain.gain.value = Math.max(0, Math.min(1, currentVolume));
+          }
+        },
+        renderFrame,
+        audioDestination
       );
-      loadedVideos.forEach((v) => {
-        if (v.src.startsWith('blob:')) {
-          URL.revokeObjectURL(v.src);
-        }
+
+      // Stop background music
+      if (backgroundMusicAudio) {
+        backgroundMusicAudio.pause();
+        backgroundMusicAudio.currentTime = 0;
+      }
+
+      // Clean up blob URLs
+      blobUrls.forEach((url) => {
+        URL.revokeObjectURL(url);
       });
+      
+      // Clean up video elements
+      loadedVideos.forEach((v) => {
+        v.pause();
+        v.src = '';
+        v.load();
+      });
+      
+      if (audioContext) {
+        await audioContext.close();
+      }
+
       setExportedBlob(blob);
       
       // Ensure loading screen shows for at least 5 seconds
@@ -339,7 +789,8 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       
       setIsGenerating(false);
       setIsGenerated(true);
-    } catch {
+    } catch (error) {
+      console.error('Video export error:', error);
       // Ensure loading screen shows for at least 5 seconds even on error
       const elapsedTime = Date.now() - startTime;
       const remainingTime = Math.max(0, minDisplayTime - elapsedTime);
@@ -354,6 +805,8 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       }
       
       setIsGenerating(false);
+      // Show error message to user
+      alert(`Export failed: ${error instanceof Error ? error.message : 'Unknown error. Please ensure all videos are uploaded as files (not links) and try again.'}`);
     }
   }, [videosWithSrc, config, textFormat, titlePosition]);
   const handleCreateNew = useCallback(() => {
@@ -397,25 +850,25 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       </header>
       {isGenerating && (
         <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-[9999] flex items-center justify-center">
-          <div className="relative flex flex-col items-center justify-center gap-10 px-6">
+          <div className="relative flex flex-col items-center justify-center gap-8 px-6">
             {/* Logo with Z */}
-            <div className="relative w-40 h-40 flex items-center justify-center">
+            <div className="relative w-20 h-20 flex items-center justify-center">
               <img 
                 src="/678.svg" 
                 alt="Zitro" 
-                className="w-40 h-40 object-contain"
+                className="w-20 h-20 object-contain"
               />
               {/* Subtle rotating border */}
-              <div className="absolute inset-0 w-40 h-40 rounded-full border-2 border-transparent border-t-blue-500/40 animate-spin" style={{ animationDuration: '3s' }} />
+              <div className="absolute inset-0 w-20 h-20 rounded-full border-2 border-transparent border-t-blue-500/40 animate-spin" style={{ animationDuration: '3s' }} />
             </div>
             
             {/* Progress Bar */}
             <div className="w-full max-w-md">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-white text-base font-medium">Generating Video...</span>
-                <span className="text-blue-400 text-base font-medium">{Math.round(generationProgress * 100)}%</span>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-white text-sm font-medium">Generating Video...</span>
+                <span className="text-blue-400 text-sm font-medium">{Math.round(generationProgress * 100)}%</span>
               </div>
-              <div className="w-full h-3 bg-zinc-800 rounded-full overflow-hidden">
+              <div className="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
                 <div 
                   className="h-full bg-gradient-to-r from-[rgb(var(--color-brand-primary-rgb))] via-blue-500 to-blue-600 rounded-full transition-all duration-300 ease-out"
                   style={{ 
@@ -483,28 +936,32 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         </div>
       )}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        {/* On mobile: scrollable container with config + preview. On desktop: config panel only */}
         <div 
-          className="flex-1 overflow-y-auto order-1 lg:order-1 overscroll-contain custom-scrollbar momentum-scroll min-h-0 max-w-full flex flex-col" 
-          style={{ WebkitOverflowScrolling: 'touch', height: '100%' }}
+          className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden overscroll-contain custom-scrollbar momentum-scroll lg:min-w-0" 
+          style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border flex-1">
-            <RankingConfigPanel
-              config={config}
-              textFormat={textFormat}
-              onConfigChange={handleConfigChange}
-              onTextFormatChange={handleTextFormatChange}
-              onTitleChange={handleTitleChange}
-              onVideoUpdate={handleVideoUpdate}
-              onVideoMoveUp={handleVideoMoveUp}
-              onVideoMoveDown={handleVideoMoveDown}
-              onVideoDelete={handleVideoDelete}
-              onAddVideo={handleAddVideo}
-              onGenerate={handleGenerate}
-            />
+          {/* Config panel - scrollable on desktop, part of main scroll on mobile */}
+          <div className="flex-1 lg:overflow-y-auto lg:overscroll-contain lg:custom-scrollbar lg:momentum-scroll lg:min-h-0">
+            <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border">
+              <RankingConfigPanel
+                config={config}
+                textFormat={textFormat}
+                onConfigChange={handleConfigChange}
+                onTextFormatChange={handleTextFormatChange}
+                onTitleChange={handleTitleChange}
+                onVideoUpdate={handleVideoUpdate}
+                onVideoMoveUp={handleVideoMoveUp}
+                onVideoMoveDown={handleVideoMoveDown}
+                onVideoDelete={handleVideoDelete}
+                onAddVideo={handleAddVideo}
+                onGenerate={handleGenerate}
+              />
+            </div>
           </div>
-          {/* Video preview at bottom of scrollable content on mobile, fixed sidebar on desktop */}
+          {/* Video preview - at bottom on mobile (inside scrollable), right sidebar on desktop */}
           <div 
-            className="w-full lg:w-[360px] lg:fixed lg:right-0 lg:top-14 lg:bottom-0 border-t lg:border-t-0 lg:border-l border-white/5 overflow-hidden h-[240px] min-[375px]:h-[280px] sm:h-[400px] lg:h-auto shrink-0 bg-surface-darkest flex-shrink-0"
+            className="w-full lg:w-[360px] border-t lg:border-t-0 lg:border-l border-white/5 overflow-hidden h-[240px] min-[375px]:h-[280px] sm:h-[400px] lg:h-full shrink-0 bg-surface-darkest flex-shrink-0 flex flex-col"
           >
             <RankingPreview
               config={config}

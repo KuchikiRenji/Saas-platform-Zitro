@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { ArrowLeft, Lock, Eye, EyeOff } from 'lucide-react';
 import { MIN_PASSWORD_LENGTH } from '../../../constants/validation';
 import { useTranslation } from '../../../hooks/useTranslation';
-import { useAuth } from '../../../hooks/useAuth';
+import { useAuth } from '../../../contexts/AuthContext';
 import { AuthBackground } from './AuthBackground';
 import { supabase } from '../../../lib/supabase';
 
@@ -14,7 +14,7 @@ interface ResetPasswordProps {
 
 export const ResetPassword = ({ onBack, onSuccess, onNavigateToLogin }: ResetPasswordProps) => {
   const { t } = useTranslation();
-  const { updatePassword, loading } = useAuth();
+  const { updatePassword, loading, session } = useAuth();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -24,10 +24,10 @@ export const ResetPassword = ({ onBack, onSuccess, onNavigateToLogin }: ResetPas
   const [passwordResetSuccess, setPasswordResetSuccess] = useState(false);
   const [isValidSession, setIsValidSession] = useState(false);
 
-  // Check if user has a valid password reset session
+  // Check if user has a valid password reset session using centralized auth
   useEffect(() => {
     const checkSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+      // Use centralized auth state instead of direct session check
       if (session) {
         setIsValidSession(true);
       } else {

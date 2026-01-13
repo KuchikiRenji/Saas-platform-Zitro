@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Mail, Lock, User, Eye, EyeOff, Check } from 'lucide-react';
 import { EMAIL_REGEX, MIN_PASSWORD_LENGTH, MIN_NAME_LENGTH } from '../../../constants/validation';
 import { useTranslation } from '../../../hooks/useTranslation';
-import { useAuth } from '../../../hooks/useAuth';
+import { useAuth } from '../../../contexts/AuthContext';
 import { supabase } from '../../../lib/supabase';
 import { AuthBackground } from './AuthBackground';
 import { EmailVerification } from './EmailVerification';
@@ -31,108 +31,6 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
   const [isLoading, setIsLoading] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [signupSuccess, setSignupSuccess] = useState(false);
-  const hasClearedSessionRef = useRef(false);
-
-  // Clear existing session on mount
-  useEffect(() => {
-    let isMounted = true;
-    
-    const clearSession = async () => {
-      if (hasClearedSessionRef.current || !isMounted) return;
-      
-      try {
-        hasClearedSessionRef.current = true;
-        
-        // Sign out first
-        await supabase.auth.signOut();
-        await new Promise(resolve => setTimeout(resolve, 150));
-        
-        // Clear storage - more aggressive clearing
-        ['localStorage', 'sessionStorage'].forEach(storageType => {
-          try {
-            const storage = storageType === 'localStorage' ? localStorage : sessionStorage;
-            const keysToRemove: string[] = [];
-            
-            for (let i = 0; i < storage.length; i++) {
-              const key = storage.key(i);
-              if (key) {
-                const lowerKey = key.toLowerCase();
-                if (
-                  key.startsWith('sb-') || 
-                  lowerKey.includes('supabase') || 
-                  lowerKey.includes('auth') ||
-                  lowerKey.includes('token') ||
-                  lowerKey.includes('session') ||
-                  lowerKey.includes('user') ||
-                  lowerKey.includes('profile') ||
-                  lowerKey.includes('credits') ||
-                  lowerKey.includes('subscription') ||
-                  key === 'zitro_sid' ||
-                  key.includes('edmmbwiifjmruhzvlgnh') // Supabase project reference
-                ) {
-                  keysToRemove.push(key);
-                }
-              }
-            }
-            keysToRemove.forEach(key => {
-              try {
-                storage.removeItem(key);
-              } catch (e) {
-                // Ignore individual errors
-              }
-            });
-            
-            // Force clear common Supabase patterns
-            if (storageType === 'localStorage') {
-              const supabasePatterns = [
-                'sb-edmmbwiifjmruhzvlgnh-auth-token',
-                'sb-edmmbwiifjmruhzvlgnh-auth-token-code-verifier',
-                'supabase.auth.token',
-              ];
-              supabasePatterns.forEach(pattern => {
-                try {
-                  localStorage.removeItem(pattern);
-                } catch (e) {
-                  // Ignore
-                }
-              });
-            }
-          } catch (e) {
-            // Ignore errors
-          }
-        });
-        
-        // Verify session is cleared and do aggressive clear if needed
-        const { data: { session: verifySession } } = await supabase.auth.getSession();
-        if (verifySession && isMounted) {
-          // Force clear one more time
-          await supabase.auth.signOut();
-          // Clear all Supabase keys again
-          const allKeys = Object.keys(localStorage);
-          allKeys.forEach(key => {
-            if (key.startsWith('sb-') || 
-                key.toLowerCase().includes('supabase') || 
-                key.toLowerCase().includes('auth') ||
-                key.toLowerCase().includes('token')) {
-              try {
-                localStorage.removeItem(key);
-              } catch (e) {
-                // Ignore
-              }
-            }
-          });
-          await new Promise(resolve => setTimeout(resolve, 150));
-        }
-      } catch (err) {
-        if (isMounted) {
-          console.warn('Failed to clear session:', err);
-        }
-      }
-    };
-    
-    clearSession();
-    return () => { isMounted = false; };
-  }, []);
 
   const validateForm = (): boolean => {
     const newErrors: { name?: string; email?: string; password?: string } = {};

@@ -42,7 +42,7 @@ export const RankingConfigPanel = ({
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 2rem)' }}
     >
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[rgb(var(--color-brand-primary-rgb))]/2 to-transparent pointer-events-none" />
-      <div className="relative">
+      <div className="relative z-10">
         <div className="flex items-center gap-3 min-[375px]:gap-4 mb-4 min-[375px]:mb-6">
           <div className="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 rounded-xl bg-gradient-to-br from-[rgb(var(--color-brand-primary-rgb))] to-blue-600 flex items-center justify-center shadow-lg flex-shrink-0">
             <span className="text-white font-bold text-xs min-[375px]:text-sm leading-none">📝</span>
@@ -172,10 +172,37 @@ export const RankingConfigPanel = ({
           ))}
         </div>
         <button
-          onClick={onAddVideo}
-          className="w-full py-3 bg-zinc-800/50 hover:bg-zinc-700/50 border border-white/5 rounded-lg text-white text-sm font-medium transition-colors"
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (config.videos.length < 5) {
+              onAddVideo();
+            }
+          }}
+          disabled={config.videos.length >= 5}
+          style={{
+            pointerEvents: config.videos.length >= 5 ? 'none' : 'auto',
+            position: 'relative',
+            zIndex: 10,
+          }}
+          className={`w-full py-3 px-4 border rounded-lg text-sm font-medium transition-all duration-200 ${
+            config.videos.length >= 5
+              ? 'bg-zinc-800/30 border-white/5 text-zinc-500 cursor-not-allowed opacity-50'
+              : 'bg-zinc-800/50 hover:bg-zinc-700/50 active:bg-zinc-600/50 border-white/5 text-white cursor-pointer active:scale-[0.98] shadow-sm hover:shadow-md'
+          }`}
+          aria-label={config.videos.length >= 5 ? 'Maximum 5 videos reached' : `Add another video (${config.videos.length}/5)`}
         >
-          + {t('videoRanking.config.addMore')}
+          <span className="flex items-center justify-center gap-2">
+            <span className="text-lg">+</span>
+            <span>{t('videoRanking.config.addMore')}</span>
+            {config.videos.length > 0 && (
+              <span className="text-xs opacity-70">({config.videos.length}/5)</span>
+            )}
+            {config.videos.length >= 5 && (
+              <span className="text-xs ml-1">- Max reached</span>
+            )}
+          </span>
         </button>
       </div>
       <div className="space-y-2">

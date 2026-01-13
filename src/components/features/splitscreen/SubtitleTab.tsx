@@ -4,6 +4,131 @@ import { SubtitlePreview } from './SubtitlePreview';
 import type { SubtitleTemplate, SubtitlePosition, SubtitleCustomPosition } from './types';
 import { FONT_OPTIONS, FONT_SIZE_MIN, FONT_SIZE_MAX, STROKE_SIZE_MIN, STROKE_SIZE_MAX } from './constants';
 import { useTranslation } from '../../../hooks/useTranslation';
+import { useMemo } from 'react';
+
+// Helper to resolve CSS variables to actual values
+const resolveCSSVar = (value: string): string => {
+  if (typeof window === 'undefined') return value;
+  const root = getComputedStyle(document.documentElement);
+  const match = value.match(/var\((--[^)]+)\)/);
+  if (!match) return value;
+  const resolved = root.getPropertyValue(match[1]).trim();
+  return resolved || value;
+};
+
+// Helper to resolve color-mix functions
+const resolveColorMix = (value: string): string => {
+  if (!value.includes('color-mix')) return value;
+  
+  const match = value.match(/color-mix\(in\s+srgb,\s*var\((--[^)]+)\)\s+(\d+)%,\s*transparent\)/);
+  if (match) {
+    const [, varName, percentage] = match;
+    const baseColor = resolveCSSVar(`var(${varName})`);
+    
+    if (baseColor.startsWith('#')) {
+      const hex = baseColor.replace('#', '');
+      let r: number, g: number, b: number;
+      if (hex.length === 3) {
+        r = parseInt(hex[0] + hex[0], 16);
+        g = parseInt(hex[1] + hex[1], 16);
+        b = parseInt(hex[2] + hex[2], 16);
+      } else {
+        r = parseInt(hex.substring(0, 2), 16);
+        g = parseInt(hex.substring(2, 4), 16);
+        b = parseInt(hex.substring(4, 6), 16);
+      }
+      const opacity = parseInt(percentage) / 100;
+      const finalOpacity = Math.max(0.7, Math.min(1, opacity));
+      return `rgba(${r}, ${g}, ${b}, ${finalOpacity})`;
+    }
+    
+    const rgbaMatch = baseColor.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    if (rgbaMatch) {
+      const [, r, g, b, a = '1'] = rgbaMatch;
+      const opacity = (parseInt(percentage) / 100) * parseFloat(a);
+      const finalOpacity = Math.max(0.7, Math.min(1, opacity));
+      return `rgba(${r}, ${g}, ${b}, ${finalOpacity})`;
+    }
+  }
+  
+  return 'rgba(0, 0, 0, 0.7)';
+};
+
+// Main color resolver
+const resolveColor = (value: string): string => {
+  if (!value || value === 'transparent') return 'transparent';
+  if (value.includes('color-mix')) return resolveColorMix(value);
+  if (value.startsWith('var(')) return resolveCSSVar(value);
+  return value;
+};
+
+// Convert any color format to hex for color input
+const colorToHex = (color: string): string => {
+  if (!color || color === 'transparent') return '#000000';
+  
+  // Skip gradient and split colors (they're special and don't need hex conversion)
+  if (color === 'gradient' || color === 'split') return '#ffffff';
+  
+  try {
+    // Resolve CSS variables and color-mix first
+    const resolved = resolveColor(color);
+    
+    // If still contains var() or color-mix, try to get computed value from a test element
+    if (resolved.includes('var(') || resolved.includes('color-mix')) {
+      // Create a temporary element to get computed color
+      if (typeof window !== 'undefined') {
+        const testEl = document.createElement('div');
+        testEl.style.color = color;
+        testEl.style.position = 'absolute';
+        testEl.style.visibility = 'hidden';
+        document.body.appendChild(testEl);
+        const computed = window.getComputedStyle(testEl).color;
+        document.body.removeChild(testEl);
+        
+        // Parse rgb/rgba from computed style
+        const rgbMatch = computed.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+        if (rgbMatch) {
+          const [, r, g, b] = rgbMatch;
+          const toHex = (n: string) => {
+            const num = parseInt(n, 10);
+            return num.toString(16).padStart(2, '0');
+          };
+          return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+        }
+      }
+    }
+    
+    // If already hex, return it
+    if (resolved.startsWith('#')) {
+      // Ensure it's 6-digit hex
+      const hex = resolved.replace('#', '');
+      if (hex.length === 3) {
+        return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`;
+      }
+      if (hex.length === 6) {
+        return `#${hex}`;
+      }
+      return '#000000';
+    }
+    
+    // Convert rgba to hex
+    const rgbaMatch = resolved.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    if (rgbaMatch) {
+      const [, r, g, b] = rgbaMatch;
+      const toHex = (n: string) => {
+        const num = parseInt(n, 10);
+        return num.toString(16).padStart(2, '0');
+      };
+      return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+    }
+  } catch (e) {
+    // If anything fails, return a default
+    console.warn('Failed to convert color to hex:', color, e);
+  }
+  
+  // Fallback
+  return '#000000';
+};
 
 interface SubtitleTabProps {
   enabled: boolean;
@@ -54,8 +179,17 @@ export const SubtitleTab = ({
   onStrokeColorChange,
   bgColor,
   onBgColorChange,
-}) => {
+}: SubtitleTabProps) => {
   const { t } = useTranslation();
+  
+  // Resolve colors to hex for color inputs (they require hex format)
+  const colorHex = useMemo(() => colorToHex(color), [color]);
+  const strokeColorHex = useMemo(() => colorToHex(strokeColor), [strokeColor]);
+  const bgColorHex = useMemo(() => {
+    if (bgColor === 'transparent') return '#000000';
+    return colorToHex(bgColor);
+  }, [bgColor]);
+  
   return (
   <div className="space-y-6">
     <div className="flex items-center justify-between">
@@ -175,7 +309,7 @@ export const SubtitleTab = ({
             <div className="flex items-center gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 min-w-[200px]">
               <input
                 type="color"
-                value={color}
+                value={colorHex}
                 onChange={(e) => onColorChange(e.target.value)}
                 className="w-6 h-6 rounded cursor-pointer border-0 p-0 bg-transparent"
               />
@@ -184,7 +318,7 @@ export const SubtitleTab = ({
                 value={color}
                 onChange={(e) => onColorChange(e.target.value)}
                 className="bg-transparent text-white text-sm flex-1 focus:outline-none uppercase"
-                maxLength={7}
+                placeholder="#ffffff"
               />
             </div>
           </div>
@@ -221,7 +355,7 @@ export const SubtitleTab = ({
             <div className="flex items-center gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 min-w-[200px]">
               <input
                 type="color"
-                value={strokeColor}
+                value={strokeColorHex}
                 onChange={(e) => onStrokeColorChange(e.target.value)}
                 className="w-6 h-6 rounded cursor-pointer border-0 p-0 bg-transparent"
               />
@@ -230,7 +364,7 @@ export const SubtitleTab = ({
                 value={strokeColor}
                 onChange={(e) => onStrokeColorChange(e.target.value)}
                 className="bg-transparent text-white text-sm flex-1 focus:outline-none uppercase"
-                maxLength={7}
+                placeholder="#000000"
               />
             </div>
           </div>
@@ -239,7 +373,7 @@ export const SubtitleTab = ({
             <div className="flex items-center gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 min-w-[200px]">
               <input
                 type="color"
-                value={bgColor === 'transparent' ? '#000000' : bgColor}
+                value={bgColorHex}
                 onChange={(e) => onBgColorChange(e.target.value)}
                 className="w-6 h-6 rounded cursor-pointer border-0 p-0 bg-transparent"
               />

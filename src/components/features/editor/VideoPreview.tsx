@@ -110,7 +110,7 @@ export const VideoPreview = ({
               panelState.talkingHead.position === 'top-left' ? 'top-2 left-2' :
               'top-2 right-2'
             }`}
-            style={{ width: panelState.talkingHead.size * 0.25, height: panelState.talkingHead.size * 0.25 }}
+            style={{ width: panelState.talkingHead.size * 0.25  , height: panelState.talkingHead.size * 0.25 }}
           >
             <div
               className={`w-full h-full bg-zinc-700 border-2 border-white/30 ${

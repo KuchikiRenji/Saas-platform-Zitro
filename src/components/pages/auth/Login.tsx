@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { EMAIL_REGEX, MIN_PASSWORD_LENGTH } from '../../../constants/validation';
 import { useTranslation } from '../../../hooks/useTranslation';
-import { useAuth } from '../../../hooks/useAuth';
+import { useAuth } from '../../../contexts/AuthContext';
 import { supabase } from '../../../lib/supabase';
 import { AuthBackground } from './AuthBackground';
 
@@ -15,7 +15,7 @@ interface LoginProps {
 
 export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgotPassword }: LoginProps) => {
   const { t } = useTranslation();
-  const { signInWithEmail, resendConfirmationEmail, user, loading: authLoading } = useAuth();
+  const { signInWithEmail, resendConfirmationEmail, user } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -24,120 +24,20 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
   const [isLoading, setIsLoading] = useState(false);
   const [isResendingEmail, setIsResendingEmail] = useState(false);
   const [emailResent, setEmailResent] = useState(false);
-  const hasClearedSessionRef = useRef(false);
-
-  // Clear existing session on mount
-  useEffect(() => {
-    let isMounted = true;
-    
-    const clearSession = async () => {
-      if (hasClearedSessionRef.current || !isMounted) return;
-      
-      try {
-        hasClearedSessionRef.current = true;
-        
-        // Sign out first
-        await supabase.auth.signOut();
-        await new Promise(resolve => setTimeout(resolve, 150));
-        
-        // Clear storage - more aggressive clearing
-        ['localStorage', 'sessionStorage'].forEach(storageType => {
-          try {
-            const storage = storageType === 'localStorage' ? localStorage : sessionStorage;
-            const keysToRemove: string[] = [];
-            
-            for (let i = 0; i < storage.length; i++) {
-              const key = storage.key(i);
-              if (key) {
-                const lowerKey = key.toLowerCase();
-                if (
-                  key.startsWith('sb-') || 
-                  lowerKey.includes('supabase') || 
-                  lowerKey.includes('auth') ||
-                  lowerKey.includes('token') ||
-                  lowerKey.includes('session') ||
-                  lowerKey.includes('user') ||
-                  lowerKey.includes('profile') ||
-                  lowerKey.includes('credits') ||
-                  lowerKey.includes('subscription') ||
-                  key === 'zitro_sid' ||
-                  key.includes('edmmbwiifjmruhzvlgnh') // Supabase project reference
-                ) {
-                  keysToRemove.push(key);
-                }
-              }
-            }
-            keysToRemove.forEach(key => {
-              try {
-                storage.removeItem(key);
-              } catch (e) {
-                // Ignore individual errors
-              }
-            });
-            
-            // Force clear common Supabase patterns
-            if (storageType === 'localStorage') {
-              const supabasePatterns = [
-                'sb-edmmbwiifjmruhzvlgnh-auth-token',
-                'sb-edmmbwiifjmruhzvlgnh-auth-token-code-verifier',
-                'supabase.auth.token',
-              ];
-              supabasePatterns.forEach(pattern => {
-                try {
-                  localStorage.removeItem(pattern);
-                } catch (e) {
-                  // Ignore
-                }
-              });
-            }
-          } catch (e) {
-            // Ignore errors
-          }
-        });
-        
-        // Verify session is cleared and do aggressive clear if needed
-        const { data: { session: verifySession } } = await supabase.auth.getSession();
-        if (verifySession && isMounted) {
-          // Force clear one more time
-          await supabase.auth.signOut();
-          // Clear all Supabase keys again
-          const allKeys = Object.keys(localStorage);
-          allKeys.forEach(key => {
-            if (key.startsWith('sb-') || 
-                key.toLowerCase().includes('supabase') || 
-                key.toLowerCase().includes('auth') ||
-                key.toLowerCase().includes('token')) {
-              try {
-                localStorage.removeItem(key);
-              } catch (e) {
-                // Ignore
-              }
-            }
-          });
-          await new Promise(resolve => setTimeout(resolve, 150));
-        }
-      } catch (err) {
-        if (isMounted) {
-          console.warn('Failed to clear session:', err);
-        }
-      }
-    };
-    
-    clearSession();
-    return () => { isMounted = false; };
-  }, []);
 
   // Navigate when user becomes available after successful login
+  // This is a fallback - primary navigation happens in handleSubmit
+  // Don't wait for authLoading - if we have user, navigate immediately
   useEffect(() => {
-    if (user && !authLoading && isLoading) {
+    if (user && isLoading) {
+      console.log('✅ User available, navigating via useEffect fallback...');
       setIsLoading(false);
-      // Small delay to ensure state is settled
-      const timeoutId = setTimeout(() => {
+      // Navigate immediately without waiting for authLoading
+      setTimeout(() => {
         onSuccess();
-      }, 100);
-      return () => clearTimeout(timeoutId);
+      }, 0);
     }
-  }, [user, authLoading, isLoading, onSuccess]);
+  }, [user, isLoading, onSuccess]);
 
   const validateForm = (): boolean => {
     const newErrors: { email?: string; password?: string } = {};
@@ -207,22 +107,20 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
         return;
       }
 
-      // If we have user data immediately, navigate right away
+      // If we have user data immediately, navigate right away - no delays
+      // Don't wait for authLoading or any other state - navigate immediately
       if (data?.user && data?.session) {
-        // Wait a moment for useAuth state to update, then navigate
+        console.log('✅ Login successful, navigating immediately...');
+        setIsLoading(false);
+        // Navigate immediately - don't wait for profile, authLoading, or any other state
+        // Use setTimeout(0) to ensure navigation happens after state update
         setTimeout(() => {
-          setIsLoading(false);
           onSuccess();
-        }, 200);
+        }, 0);
       } else {
-        // Wait for user state to update via useEffect
-        // Fallback timeout in case state doesn't update
-        setTimeout(() => {
-          if (isLoading) {
-            setIsLoading(false);
-            onSuccess();
-          }
-        }, 2000);
+        // Wait for user state to update via useEffect (onAuthStateChange)
+        // This handles cases where session is created but not immediately available
+        // The useEffect will handle navigation when user becomes available
       }
     } catch (error) {
       setIsLoading(false);
@@ -561,10 +459,8 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
                   let session = null;
                   try {
                     const sessionPromise = supabase.auth.getSession();
-                    let timeoutResolved = false;
                     const timeoutPromise = new Promise((resolve) => {
                       setTimeout(() => {
-                        timeoutResolved = true;
                         resolve({ data: { session: null }, timedOut: true });
                       }, 2000);
                     });

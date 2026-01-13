@@ -1,7 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import type { User, Session, AuthError } from '@supabase/supabase-js';
 import { APP_URL } from '../constants/apiKeys';
+
+// Module-level flag to prevent duplicate initialization in React StrictMode
+let authInitialized = false;
 
 interface UserProfile {
   id: string;
@@ -29,289 +32,202 @@ export function useAuth() {
     loading: true,
     error: null,
   });
+  
+  // Track if login is in progress to prevent initializeAuth from interfering
+  const loginInProgressRef = useRef(false);
 
-  // Clear all existing sessions and user data before new login
-  const clearExistingSessions = useCallback(async () => {
-    try {
-      console.log('🧹 Starting session cleanup...');
-      
-      // Step 1: Sign out any existing session
-      try {
-        const { data: { session: existingSession } } = await supabase.auth.getSession();
-        if (existingSession) {
-          console.log('🔐 Signing out existing session...');
-          await supabase.auth.signOut();
-          await new Promise(resolve => setTimeout(resolve, 200));
-        }
-      } catch (err) {
-        console.warn('⚠️ Sign out failed, continuing with storage clear:', err);
-      }
-      
-      // Step 2: Clear ALL localStorage keys - very aggressive
-      try {
-        console.log('🗑️ Clearing localStorage...');
-        const allLocalKeys = Object.keys(localStorage);
-        let clearedCount = 0;
-        
-        allLocalKeys.forEach(key => {
-          if (key) {
-            const lowerKey = key.toLowerCase();
-            // Very broad matching to catch all possible auth-related keys
-            if (
-              key.startsWith('sb-') || 
-              lowerKey.includes('supabase') || 
-              lowerKey.includes('auth') ||
-              lowerKey.includes('token') ||
-              lowerKey.includes('session') ||
-              lowerKey.includes('user') ||
-              lowerKey.includes('profile') ||
-              lowerKey.includes('credits') ||
-              lowerKey.includes('subscription') ||
-              key.includes('edmmbwiifjmruhzvlgnh') ||
-              key.includes('zitro')
-            ) {
-              try {
-                localStorage.removeItem(key);
-                clearedCount++;
-              } catch (e) {
-                // Ignore individual errors
-              }
-            }
-          }
-        });
-        console.log(`✅ Cleared ${clearedCount} localStorage keys`);
-        
-        // Force clear known Supabase patterns
-        const supabasePatterns = [
-          'sb-edmmbwiifjmruhzvlgnh-auth-token',
-          'sb-edmmbwiifjmruhzvlgnh-auth-token-code-verifier',
-          'supabase.auth.token',
-        ];
-        supabasePatterns.forEach(pattern => {
-          try {
-            if (localStorage.getItem(pattern)) {
-              localStorage.removeItem(pattern);
-              console.log(`✅ Cleared pattern: ${pattern}`);
-            }
-          } catch (e) {
-            // Ignore
-          }
-        });
-      } catch (err) {
-        console.warn('⚠️ localStorage clear error:', err);
-      }
-      
-      // Step 3: Clear sessionStorage
-      try {
-        console.log('🗑️ Clearing sessionStorage...');
-        const allSessionKeys = Object.keys(sessionStorage);
-        let clearedCount = 0;
-        
-        allSessionKeys.forEach(key => {
-          if (key) {
-            const lowerKey = key.toLowerCase();
-            if (
-              lowerKey.includes('auth') || 
-              lowerKey.includes('token') || 
-              lowerKey.includes('session') ||
-              lowerKey.includes('user') ||
-              lowerKey.includes('profile') ||
-              key === 'zitro_sid' ||
-              key.startsWith('sb-')
-            ) {
-              try {
-                sessionStorage.removeItem(key);
-                clearedCount++;
-              } catch (e) {
-                // Ignore
-              }
-            }
-          }
-        });
-        console.log(`✅ Cleared ${clearedCount} sessionStorage keys`);
-      } catch (err) {
-        console.warn('⚠️ sessionStorage clear error:', err);
-      }
-      
-      // Step 4: Verify and force clear if needed
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session) {
-          console.log('⚠️ Session still exists, forcing clear...');
-          await supabase.auth.signOut();
-          // Clear all Supabase keys one more time
-          const allKeys = Object.keys(localStorage);
-          allKeys.forEach(key => {
-            if (key.startsWith('sb-') || 
-                key.toLowerCase().includes('supabase') || 
-                key.toLowerCase().includes('auth') || 
-                key.toLowerCase().includes('token')) {
-              try {
-                localStorage.removeItem(key);
-              } catch (e) {
-                // Ignore
-              }
-            }
-          });
-          await new Promise(resolve => setTimeout(resolve, 300));
-        } else {
-          console.log('✅ Session successfully cleared');
-        }
-      } catch (err) {
-        console.warn('⚠️ Verification error:', err);
-      }
-    } catch (err) {
-      console.error('❌ Session cleanup error:', err);
-    }
-  }, []);
+  // Helper to add timeout to async operations
+  const withTimeout = useCallback(
+    <T>(promise: Promise<T>, timeoutMs: number, errorMsg: string): Promise<T> => {
+      return Promise.race([
+        promise,
+        new Promise<T>((_, reject) =>
+          setTimeout(() => reject(new Error(errorMsg)), timeoutMs)
+        ),
+      ]);
+    },
+    []
+  );
 
   // Fetch user profile from database
   const fetchProfile = useCallback(async (userId: string): Promise<UserProfile | null> => {
     try {
-      // Try to fetch existing profile
-      const { data, error } = await supabase
-        .from('users_profile')
-        .select('*')
-        .eq('id', userId)
+      console.log("👤 Fetching profile for user:", userId);
+
+      // Try to fetch existing profile with timeout
+      const fetchPromise = supabase
+        .from("users_profile")
+        .select("*")
+        .eq("id", userId)
         .single();
 
+      // Use Promise.race with timeout
+      const timeoutPromise = new Promise<{ data: null; error: any }>((_, reject) =>
+        setTimeout(() => reject(new Error("Profile fetch timeout")), 10000) // Increased to 10s
+      );
+
+      const { data, error } = await Promise.race([fetchPromise, timeoutPromise]).catch((err) => {
+        // Handle timeout or abort errors gracefully
+        if (err instanceof Error && (err.message.includes('timeout') || err.message.includes('aborted'))) {
+          console.warn("⏰ Profile fetch timeout/aborted - will retry later");
+          return { data: null, error: { message: err.message, code: 'TIMEOUT' } };
+        }
+        throw err;
+      }) as { data: any; error: any };
+
+      if (error) {
+        // Don't log AbortError as error - it's expected behavior
+        if (error.message && !error.message.includes('aborted') && !error.message.includes('timeout')) {
+          console.error("❌ Profile fetch error:", error.message);
+        }
+        
+        // If profile doesn't exist (PGRST116), don't try to create - let trigger handle it
+        if (error.code === 'PGRST116' || error.message?.includes('No rows')) {
+          console.log("⚠️ Profile not found - trigger should create it, will retry later");
+          return null;
+        }
+        
+        // For other errors, return null and let retry logic handle it
+        return null;
+      }
+
       if (data && !error) {
+        console.log("✅ Profile loaded successfully:", data.display_name);
         return data as UserProfile;
       }
 
-      // Profile doesn't exist - try to create it
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session || session.user.id !== userId) {
-        return null;
-      }
-
-      const { data: newProfile, error: createError } = await supabase
-        .from('users_profile')
-        .insert({
-          id: userId,
-          display_name: session.user.user_metadata?.full_name || session.user.email?.split('@')[0] || null,
-          locale: session.user.user_metadata?.locale || null,
-        })
-        .select()
-        .single();
-
-      if (createError) {
-        // If duplicate, try fetching again (trigger may have created it)
-        if (createError.code === '23505') {
-          const { data: retryData } = await supabase
-            .from('users_profile')
-            .select('*')
-            .eq('id', userId)
-            .single();
-          return retryData as UserProfile | null;
-        }
-        return null;
-      }
-
-      return newProfile as UserProfile;
+      // Profile doesn't exist - don't try to create manually
+      // The database trigger should handle profile creation automatically
+      // If it doesn't exist, it will be created on next retry
+      console.log("⚠️ Profile not found - trigger should create it automatically");
+      return null;
     } catch (err) {
+      // Handle AbortError and timeout errors silently
+      if (err instanceof Error && (err.message.includes('timeout') || err.message.includes('aborted'))) {
+        console.warn("⏰ Profile fetch was aborted/timed out");
+        return null;
+      }
+      console.error("❌ fetchProfile exception:", err);
       return null;
     }
   }, []);
+
+  // Helper to retry profile fetch with exponential backoff
+  const fetchProfileWithRetry = useCallback(
+    async (userId: string, maxRetries: number = 3): Promise<UserProfile | null> => {
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          // Ensure session is available in Supabase client
+          const { data: { session } } = await supabase.auth.getSession();
+          if (!session) {
+            if (attempt < maxRetries) {
+              const delay = Math.min(1000 * Math.pow(2, attempt - 1), 3000);
+              await new Promise(resolve => setTimeout(resolve, delay));
+              continue;
+            }
+            return null;
+          }
+          
+          const profile = await fetchProfile(userId);
+          if (profile) {
+            return profile;
+          }
+          
+          // Wait before retry (longer delay for profile creation by trigger)
+          if (attempt < maxRetries) {
+            const delay = Math.min(1000 * Math.pow(2, attempt - 1), 3000);
+            await new Promise(resolve => setTimeout(resolve, delay));
+          }
+        } catch (error) {
+          // Only log non-timeout errors
+          if (error instanceof Error && !error.message.includes('timeout') && !error.message.includes('aborted')) {
+            console.error(`❌ Profile fetch attempt ${attempt} failed:`, error);
+          }
+          if (attempt < maxRetries) {
+            const delay = Math.min(1000 * Math.pow(2, attempt - 1), 3000);
+            await new Promise(resolve => setTimeout(resolve, delay));
+          }
+        }
+      }
+      return null;
+    },
+    [fetchProfile]
+  );
 
   // Initialize auth state on mount
   useEffect(() => {
     let isMounted = true;
 
-    const initializeAuth = async () => {
-      try {
-        // Check if there's a valid session
-        const { data: { session }, error } = await supabase.auth.getSession();
-        
-        if (!isMounted) return;
-
-        if (error) {
-          console.log('⚠️ Session check error on init:', error.message);
-          // Clear any stale data
-          try {
-            await supabase.auth.signOut();
-          } catch (e) {
-            // Ignore
-          }
-          setState({ user: null, profile: null, session: null, loading: false, error });
-          return;
-        }
-
-        if (session?.user) {
-          // Validate the session token
-          try {
-            const { data: { user }, error: userError } = await supabase.auth.getUser(session.access_token);
-            if (userError || !user) {
-              console.log('⚠️ Invalid session token, clearing...');
-              await supabase.auth.signOut();
-              setState({ user: null, profile: null, session: null, loading: false, error: null });
-              return;
-            }
-            
-            // Session is valid, fetch profile
-            const profile = await fetchProfile(session.user.id);
-            if (!isMounted) return;
-            
-            setState({
-              user: session.user,
-              profile,
-              session,
-              loading: false,
-              error: null,
-            });
-          } catch (validateErr) {
-            console.warn('⚠️ Session validation failed:', validateErr);
-            await supabase.auth.signOut();
-            setState({ user: null, profile: null, session: null, loading: false, error: null });
-          }
-        } else {
-          setState({ user: null, profile: null, session: null, loading: false, error: null });
-        }
-      } catch (err) {
-        if (!isMounted) return;
-        console.error('❌ Auth initialization error:', err);
-        setState({ 
-          user: null, 
-          profile: null, 
-          session: null, 
-          loading: false, 
-          error: err instanceof Error ? { message: err.message } as AuthError : null 
-        });
-      }
-    };
-
-    initializeAuth();
-
-    // Listen for auth state changes
+    // Listen for auth state changes FIRST - this handles session restoration
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
         if (!isMounted) return;
 
+        console.log('🔄 Auth state change:', event, { hasSession: !!session, userId: session?.user?.id });
+
+        // Handle INITIAL_SESSION - fires when Supabase restores session from storage
+        if (event === 'INITIAL_SESSION' && session?.user) {
+          console.log('✅ Initial session restored from storage');
+          
+          // Set loading to false immediately - don't wait for profile
+          setState({
+            user: session.user,
+            profile: null, // Will be fetched in background
+            session,
+            loading: false,
+            error: null,
+          });
+          
+          // Fetch profile in background - don't block
+          if (!isMounted) return;
+          fetchProfileWithRetry(session.user.id, 2).then(profile => {
+            if (!isMounted) return;
+            setState(prev => {
+              if (prev.user?.id === session.user.id && prev.session?.access_token === session.access_token) {
+                return { ...prev, profile };
+              }
+              return prev;
+            });
+          }).catch(() => {
+            // Profile fetch failed - user is still logged in, will retry later
+          });
+          return;
+        }
+
         if (event === 'SIGNED_IN' && session?.user) {
-          // Check if this is the same user and session to avoid unnecessary updates
+          // Update state immediately with user and session - don't wait for profile
           setState(prev => {
+            // Check if this is the same user and session to avoid unnecessary updates
             if (prev.user?.id === session.user.id && prev.session?.access_token === session.access_token && prev.profile) {
               return prev; // No change needed
             }
-            return prev; // Will update below
+            
+            // Update immediately with user and session
+            return {
+              user: session.user,
+              profile: prev.profile || null, // Keep existing profile if available
+              session,
+              loading: false,
+              error: null,
+            };
           });
 
-          // Fetch profile and update state
-          const profile = await fetchProfile(session.user.id);
+          // Fetch profile in background - don't block
           if (!isMounted) return;
-
-          setState(prev => {
-            // Only update if this is still the current session
-            if (prev.session?.access_token === session.access_token || !prev.session) {
-              return {
-                user: session.user,
-                profile,
-                session,
-                loading: false,
-                error: null,
-              };
-            }
-            return prev;
+          fetchProfileWithRetry(session.user.id, 2).then(profile => {
+            if (!isMounted) return;
+            setState(prev => {
+              // Only update if this is still the current session
+              if (prev.session?.access_token === session.access_token && prev.user?.id === session.user.id) {
+                return {
+                  ...prev,
+                  profile,
+                };
+              }
+              return prev;
+            });
+          }).catch(() => {
+            // Profile fetch failed - user is still logged in, will retry later
           });
         } else if (event === 'SIGNED_OUT') {
           setState(prev => {
@@ -351,6 +267,112 @@ export function useAuth() {
       }
     );
 
+    // Also check for existing session on mount (fallback if INITIAL_SESSION doesn't fire)
+    const initializeAuth = async () => {
+      // Prevent duplicate initialization in React StrictMode
+      if (authInitialized) {
+        console.log('⏭️ Auth initialization skipped - already initialized');
+        setState(prev => {
+          if (prev.loading) {
+            return { ...prev, loading: false };
+          }
+          return prev;
+        });
+        return;
+      }
+      
+      // Skip initialization if login is in progress - don't interfere
+      if (loginInProgressRef.current) {
+        console.log('⏭️ Auth initialization skipped - login in progress');
+        return;
+      }
+      
+      authInitialized = true;
+      
+      try {
+        // Check if there's a valid session
+        const { data: { session }, error } = await supabase.auth.getSession();
+        
+        if (!isMounted) return;
+
+        if (error) {
+          console.log('⚠️ Session check error on init:', error.message);
+          // Don't sign out on error - let Supabase handle it
+          setState({ user: null, profile: null, session: null, loading: false, error });
+          return;
+        }
+
+        if (session?.user) {
+          // Validate the session by calling getUser() WITHOUT token parameter
+          // This lets Supabase use the stored session and handle token refresh automatically
+          try {
+            const { data: { user }, error: userError } = await supabase.auth.getUser();
+            
+            // If getUser fails, it might be a network issue, not necessarily invalid session
+            // Only clear if it's a clear authentication error
+            if (userError) {
+              // Check if it's a real auth error or just network/refresh issue
+              if (userError.message?.includes('JWT') || userError.message?.includes('expired')) {
+                console.log('⚠️ Session token invalid, clearing...');
+                await supabase.auth.signOut();
+                setState({ user: null, profile: null, session: null, loading: false, error: null });
+                return;
+              }
+              // For other errors, keep the session and let Supabase retry
+              console.warn('⚠️ getUser error (non-fatal):', userError.message);
+            }
+            
+            if (user) {
+              // Session is valid - set loading to false immediately, don't wait for profile
+              setState({
+                user: user,
+                profile: null, // Will be fetched in background
+                session,
+                loading: false,
+                error: null,
+              });
+              
+              // Fetch profile in background - don't block
+              if (!isMounted) return;
+              fetchProfileWithRetry(user.id, 2).then(profile => {
+                if (!isMounted) return;
+                setState(prev => {
+                  if (prev.user?.id === user.id) {
+                    return { ...prev, profile };
+                  }
+                  return prev;
+                });
+              }).catch(() => {
+                // Profile fetch failed - user is still logged in, will retry later
+              });
+            } else {
+              // No user but have session - wait for onAuthStateChange to handle it
+              setState(prev => ({ ...prev, loading: false }));
+            }
+          } catch (validateErr) {
+            console.warn('⚠️ Session validation error:', validateErr);
+            // Don't sign out on validation errors - might be temporary
+            setState(prev => ({ ...prev, loading: false }));
+          }
+        } else {
+          setState({ user: null, profile: null, session: null, loading: false, error: null });
+        }
+      } catch (err) {
+        if (!isMounted) return;
+        console.error('❌ Auth initialization error:', err);
+        setState(prev => ({ 
+          ...prev,
+          loading: false,
+          error: err instanceof Error ? { message: err.message } as AuthError : null 
+        }));
+      }
+    };
+
+    // Initialize immediately - onAuthStateChange will handle INITIAL_SESSION
+    // This is just a fallback
+    // But skip if we already have a user to avoid interfering with login
+    initializeAuth();
+
     return () => {
       isMounted = false;
       subscription.unsubscribe();
@@ -359,37 +381,15 @@ export function useAuth() {
 
   const signInWithEmail = useCallback(async (email: string, password: string) => {
     console.log('🔐 signInWithEmail called with email:', email);
+    
+    // Mark login as in progress to prevent initializeAuth from interfering
+    loginInProgressRef.current = true;
+    
     setState(prev => ({ ...prev, loading: true, error: null }));
     
     try {
-      // Clear existing sessions before signing in - ensure it completes
-      console.log('🧹 Clearing existing sessions...');
-      await clearExistingSessions();
-      
-      // Double-check session is cleared
-      const { data: { session: checkSession } } = await supabase.auth.getSession();
-      if (checkSession) {
-        console.log('⚠️ Session still exists after clear, forcing sign out...');
-        // Force clear one more time
-        await supabase.auth.signOut();
-        // Clear localStorage one more time
-        const allKeys = Object.keys(localStorage);
-        allKeys.forEach(key => {
-          if (key.startsWith('sb-') || 
-              key.toLowerCase().includes('supabase') || 
-              key.toLowerCase().includes('auth') ||
-              key.toLowerCase().includes('token')) {
-            try {
-              localStorage.removeItem(key);
-            } catch (e) {
-              // Ignore
-            }
-          }
-        });
-        await new Promise(resolve => setTimeout(resolve, 200));
-      } else {
-        console.log('✅ Session cleared successfully');
-      }
+      // Don't clear sessions before login - it's unnecessary and can cause delays
+      // Supabase will handle session management automatically
       
       console.log('📡 Attempting Supabase signInWithPassword...');
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -399,36 +399,56 @@ export function useAuth() {
 
       if (error) {
         console.error('❌ Sign in error:', error.message, error);
+        loginInProgressRef.current = false; // Reset flag on error
         setState(prev => ({ ...prev, error, loading: false }));
         return { error };
       }
 
       if (data?.user && data?.session) {
         console.log('✅ Sign in successful, user:', data.user.id);
-        console.log('📦 Session token exists:', !!data.session.access_token);
-        const profile = await fetchProfile(data.user.id);
-        console.log('👤 Profile fetched:', profile ? 'success' : 'failed');
+        
+        // Update state immediately with user and session - don't wait for profile
         setState({
           user: data.user,
-          profile,
+          profile: null, // Will be fetched in background
           session: data.session,
           loading: false,
           error: null,
         });
+        
+        // Reset login in progress flag after successful login
+        loginInProgressRef.current = false;
+        
+        // Fetch profile in background - don't block login
+        const userId = data.user.id;
+        fetchProfileWithRetry(userId, 2).then(profile => {
+          setState(prev => {
+            // Only update if still the same user
+            if (prev.user?.id === userId) {
+              return { ...prev, profile };
+            }
+            return prev;
+          });
+        }).catch(() => {
+          // Profile fetch failed - user is still logged in, will retry later
+        });
+        
         console.log('✅ State updated with user and session');
       } else {
         console.warn('⚠️ Sign in response missing user or session');
+        loginInProgressRef.current = false; // Reset flag
         setState(prev => ({ ...prev, loading: false }));
       }
 
       return { data };
     } catch (err) {
       console.error('❌ Sign in exception:', err);
+      loginInProgressRef.current = false; // Reset flag on exception
       const error = err instanceof Error ? { message: err.message } as AuthError : { message: 'Sign in failed' } as AuthError;
       setState(prev => ({ ...prev, error, loading: false }));
       return { error };
     }
-  }, [fetchProfile, clearExistingSessions]);
+  }, [fetchProfile]);
 
   const signUpWithEmail = useCallback(async (
     email: string, 
@@ -438,16 +458,7 @@ export function useAuth() {
     setState(prev => ({ ...prev, loading: true, error: null }));
     
     try {
-      // Clear existing sessions before signing up - ensure it completes
-      await clearExistingSessions();
-      
-      // Double-check session is cleared
-      const { data: { session: checkSession } } = await supabase.auth.getSession();
-      if (checkSession) {
-        // Force clear one more time
-        await supabase.auth.signOut();
-        await new Promise(resolve => setTimeout(resolve, 150));
-      }
+      // Don't clear sessions before signup - Supabase handles it automatically
       
       const { data, error } = await supabase.auth.signUp({
         email,
@@ -467,15 +478,27 @@ export function useAuth() {
         return { error };
       }
 
-      // If session exists, user is logged in immediately
+      // If session exists, user is logged in immediately - don't wait for profile
       if (data?.session && data?.user) {
-        const profile = await fetchProfile(data.user.id);
         setState({
           user: data.user,
-          profile,
+          profile: null, // Will be fetched in background
           session: data.session,
           loading: false,
           error: null,
+        });
+        
+        // Fetch profile in background
+        const userId = data.user.id;
+        fetchProfileWithRetry(userId, 2).then(profile => {
+          setState(prev => {
+            if (prev.user?.id === userId) {
+              return { ...prev, profile };
+            }
+            return prev;
+          });
+        }).catch(() => {
+          // Profile fetch failed - user is still signed up, will retry later
         });
       } else {
         setState(prev => ({ ...prev, error: null, loading: false }));
@@ -493,10 +516,10 @@ export function useAuth() {
       setState(prev => ({ ...prev, error, loading: false }));
       return { error };
     }
-  }, [fetchProfile, clearExistingSessions]);
+  }, [fetchProfile]);
 
   const signInWithOAuth = useCallback(async (provider: 'google' | 'github' | 'discord') => {
-    await clearExistingSessions();
+    // Don't clear sessions before OAuth - Supabase handles it automatically
     
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider,
@@ -509,7 +532,7 @@ export function useAuth() {
       setState(prev => ({ ...prev, error }));
     }
     return error ? { error } : { data };
-  }, [clearExistingSessions]);
+  }, []);
 
   const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut();
@@ -662,13 +685,23 @@ export function useAuth() {
 
       // If session exists, user is verified and logged in
       if (data?.session && data?.user) {
-        const profile = await fetchProfile(data.user.id);
         setState({
           user: data.user,
-          profile,
+          profile: null, // Will be fetched in background
           session: data.session,
           loading: false,
           error: null,
+        });
+        // Fetch profile in background
+        fetchProfileWithRetry(data.user.id, 2).then(profile => {
+          setState(prev => {
+            if (prev.user?.id === data.user.id) {
+              return { ...prev, profile };
+            }
+            return prev;
+          });
+        }).catch(() => {
+          // Profile fetch failed - user is still verified
         });
       } else {
         setState(prev => ({ ...prev, error: null, loading: false }));
@@ -718,18 +751,34 @@ export function useAuth() {
         return false;
       }
 
-      // Validate token
-      const { data: { user }, error: userError } = await supabase.auth.getUser(session.access_token);
+      // Validate token - call getUser() without token parameter to let Supabase handle refresh
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
       
-      if (userError || !user) {
-        await supabase.auth.signOut();
-        setState({
-          user: null,
-          profile: null,
-          session: null,
-          loading: false,
-          error: userError || ({ message: 'Invalid token' } as AuthError),
-        });
+      // Only sign out on clear authentication errors, not network or refresh issues
+      if (userError) {
+        const isAuthError = userError.message?.includes('JWT') || 
+                           userError.message?.includes('expired') ||
+                           userError.message?.includes('Invalid') ||
+                           userError.status === 401;
+        
+        if (isAuthError) {
+          console.log('⚠️ Invalid session token, clearing...');
+          await supabase.auth.signOut();
+          setState({
+            user: null,
+            profile: null,
+            session: null,
+            loading: false,
+            error: userError,
+          });
+          return false;
+        }
+        // For other errors (network, etc), keep the session
+        console.warn('⚠️ getUser error (non-fatal):', userError.message);
+      }
+      
+      if (!user) {
+        // No user but have session - might be refreshing, don't clear
         return false;
       }
 
@@ -743,7 +792,7 @@ export function useAuth() {
 
         // Need to update - fetch profile if user changed
         if (prev.user?.id !== user.id || !prev.profile) {
-          fetchProfile(user.id).then(profile => {
+          fetchProfileWithRetry(user.id, 2).then(profile => {
             setState(prevState => {
               if (prevState.user?.id === user.id) {
                 return {

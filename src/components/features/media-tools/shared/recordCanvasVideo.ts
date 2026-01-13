@@ -213,7 +213,24 @@ export const recordCanvasVideoWithVideos = async (options: RecordCanvasVideoWith
     video.muted = v.muted;
     video.playsInline = true;
     video.preload = 'auto';
+    // Add crossOrigin for external URLs to avoid CORS issues
+    if (v.url.startsWith('http://') || v.url.startsWith('https://')) {
+      video.crossOrigin = 'anonymous';
+    }
+    // Make video visible (but off-screen) so browsers render it properly
+    // Some browsers require video elements to be in the DOM to render frames
+    video.style.position = 'absolute';
+    video.style.left = '-9999px';
+    video.style.width = '1px';
+    video.style.height = '1px';
+    video.style.opacity = '0';
+    document.body.appendChild(video);
     await waitForMediaReady(video);
+    // Ensure video has valid dimensions
+    if (video.videoWidth === 0 || video.videoHeight === 0) {
+      document.body.removeChild(video);
+      throw new Error(`Video ${v.id} has invalid dimensions`);
+    }
     videosById[v.id] = video;
   }
 
@@ -277,8 +294,59 @@ export const recordCanvasVideoWithVideos = async (options: RecordCanvasVideoWith
   };
 
   await audioContext.resume();
+  
+  // Start all videos playing and wait for them to be ready
+  await Promise.all(Object.values(videosById).map(async (v) => {
+    try {
+      // Set initial time to 0
+      v.currentTime = 0;
+      // Wait for video to be ready
+      if (v.readyState < 2) {
+        await new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error('Video load timeout')), 10000);
+          const checkReady = () => {
+            if (v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) {
+              clearTimeout(timeout);
+              v.removeEventListener('loadeddata', checkReady);
+              v.removeEventListener('canplay', checkReady);
+              resolve();
+            }
+          };
+          v.addEventListener('loadeddata', checkReady);
+          v.addEventListener('canplay', checkReady);
+          // Also check immediately in case it's already ready
+          if (v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) {
+            clearTimeout(timeout);
+            resolve();
+          }
+        });
+      }
+      // Start playing
+      await v.play();
+      // Wait for first frame to be available
+      await new Promise<void>((resolve) => {
+        if (v.readyState >= 3) {
+          // HAVE_FUTURE_DATA - frame is ready
+          resolve();
+        } else {
+          const onCanPlay = () => {
+            v.removeEventListener('canplay', onCanPlay);
+            resolve();
+          };
+          v.addEventListener('canplay', onCanPlay, { once: true });
+          // Fallback timeout
+          setTimeout(resolve, 200);
+        }
+      });
+    } catch (e) {
+      console.warn('Video play failed:', e);
+    }
+  }));
+  
+  // Additional delay to ensure videos have rendered frames
+  await new Promise(resolve => setTimeout(resolve, 200));
+  
   recorder.start(200);
-  await Promise.all(Object.values(videosById).map((v) => v.play().catch(() => undefined)));
 
   for (let i = 0; i < audioElements.length; i++) {
     const audio = audioElements[i];
@@ -303,6 +371,12 @@ export const recordCanvasVideoWithVideos = async (options: RecordCanvasVideoWith
     destination.stream.getTracks().forEach((t) => t.stop());
     mediaSources.forEach((s) => s.disconnect());
     audioContext.close().catch(() => undefined);
+    // Remove video elements from DOM
+    Object.values(videosById).forEach((v) => {
+      if (v.parentNode) {
+        v.parentNode.removeChild(v);
+      }
+    });
     objectUrlsToRevoke.forEach((u) => URL.revokeObjectURL(u));
     audioObjectUrlsToRevoke.forEach((u) => URL.revokeObjectURL(u));
   }
