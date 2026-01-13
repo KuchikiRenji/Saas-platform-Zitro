@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, Film, Loader2, Sparkles, AlertCircle, Upload, Wand2, Settings2, Share2, Layers, Clock, Globe } from 'lucide-react';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { usePaywall } from '../../../hooks/usePaywall';
-import { useAuth } from '../../../hooks/useAuth';
+import { useAuth } from '../../../contexts/AuthContext';
 import { useCredits } from '../../../hooks/useCredits';
 import { runwayService } from '../../../services/api';
 import type { RunwayModel } from '../../../services/api/runwayService';

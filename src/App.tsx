@@ -2,8 +2,7 @@ import { useState, useCallback, Suspense, lazy, useEffect } from 'react';
 import { AnalyticsListener } from './lib/analytics';
 import './i18n';
 import { useTranslation } from './hooks/useTranslation';
-import { useAuth } from './hooks/useAuth';
-import { useSubscription } from './hooks/useSubscription';
+import { useAuth } from './contexts/AuthContext';
 import { PaywallProvider, usePaywallContext } from './contexts/PaywallContext';
 import {
   Sidebar,
@@ -106,8 +105,7 @@ const CreateBottomSheet = ({ isOpen, onClose, onNavigate }: CreateBottomSheetPro
 };
 
 const ProtectedViewWrapper: React.FC<{ children: React.ReactNode; currentView: ViewType }> = ({ children, currentView }) => {
-  const { user, profile, loading: authLoading } = useAuth();
-  const { loading: subLoading } = useSubscription();
+  const { user, profile, loading: authLoading, session } = useAuth();
   const { showPaywall } = usePaywallContext();
   const { t } = useTranslation();
 
@@ -118,23 +116,35 @@ const ProtectedViewWrapper: React.FC<{ children: React.ReactNode; currentView: V
 
   useEffect(() => {
     // Only show paywall for admin dashboard
-    if (requiresAuth && !authLoading && !subLoading) {
-      if (!user || !profile?.is_admin) {
+    // Don't wait for profile or subscription - check immediately when session exists
+    if (requiresAuth && !authLoading) {
+      // Check if we have a valid session (user + session token)
+      const hasValidSession = !!session?.access_token && !!user;
+      
+      if (hasValidSession && !profile?.is_admin) {
+        // User is logged in but not admin - show paywall
+        showPaywall(t(`nav.${currentView.replace('-', '')}`) || currentView, true);
+      } else if (!hasValidSession) {
+        // No valid session - show paywall
         showPaywall(t(`nav.${currentView.replace('-', '')}`) || currentView, true);
       }
     } else if (isPublic) {
       window.dispatchEvent(new CustomEvent('app:hide-paywall-forced'));
     }
-  }, [requiresAuth, isPublic, authLoading, subLoading, user, profile, currentView, showPaywall, t]);
+  }, [requiresAuth, isPublic, authLoading, user, session, profile, currentView, showPaywall, t]);
 
-  // Only show loading for views that require auth
-  // Public views should render immediately
-  if (requiresAuth && (authLoading || subLoading)) {
+  // Only show loading for views that require auth AND we're still checking session
+  // Once we have a session (or confirmed no session), render immediately
+  // Don't wait for profile or subscription
+  if (requiresAuth && authLoading) {
+    // Only block if we're still loading auth state
+    // Once session is confirmed (or not), render immediately
     return <LoadingFallback />;
   }
 
-  // Only block admin dashboard
-  if (requiresAuth && (!user || !profile?.is_admin)) {
+  // Only block admin dashboard if we have a session but user is not admin
+  // If no session, let it render (paywall will show)
+  if (requiresAuth && session?.access_token && user && !profile?.is_admin) {
     return null;
   }
 
@@ -234,7 +244,7 @@ const LayoutWithSidebar = ({ currentView, onNavigate, children, onCreateClick }:
   </div>
 );
 const App = () => {
-  const { user, validateSession } = useAuth();
+  const { user } = useAuth();
   const initialView = isBrowser ? resolveViewFromLocation(window.location.pathname) : 'landing';
   const initialMode = isBrowser ? resolveCreationMode(window.location.search, 'story') : 'story';
   const [currentView, setCurrentView] = useState<ViewType>(initialView);
@@ -255,36 +265,25 @@ const App = () => {
       return;
     }
     
-    // Validate session on page load/refresh - always validate, even if user is null
-    // This ensures we restore the user state if a session exists in storage
-    const initValidation = async () => {
-      await validateSession(false);
-    };
-    initValidation();
+    // Don't validate session on mount - let useAuth's onAuthStateChange handle INITIAL_SESSION
+    // This prevents race conditions and allows Supabase to properly restore the session
     
     const handlePopState = async () => {
       syncWithLocation();
-      // Validate session on browser back/forward navigation (silent = true to reduce logs)
-      await validateSession(true);
+      // Don't validate on navigation - session is already managed by useAuth
     };
     
     window.addEventListener('popstate', handlePopState);
     return () => {
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [syncWithLocation, validateSession]); // Removed user from dependencies
+  }, [syncWithLocation]); // Removed validateSession - not needed
   const handleNavigate = useCallback(
     async (view: ViewType, mode?: CreationMode, search?: string, skipValidation = false) => {
       console.log('🧭 handleNavigate called:', { view, mode, search, skipValidation, currentView });
       
-      // Only validate session on navigation if user exists and validation is not skipped
-      // Use silent mode to reduce console noise
-      // Don't await - let it run in background so navigation isn't blocked
-      if (user && !skipValidation) {
-        validateSession(true).catch(err => {
-          console.warn('Session validation error during navigation (non-blocking):', err);
-        });
-      }
+      // Don't validate session on navigation - session is managed by useAuth hook
+      // This prevents unnecessary API calls and race conditions
       
       const nextMode = mode ?? creationMode;
       const modeForUrl = view === 'create-story' ? nextMode : mode;
@@ -299,7 +298,7 @@ const App = () => {
       setCreationMode(nextMode);
       console.log('✅ Navigation state updated:', { view, nextMode });
     },
-    [creationMode, user, validateSession]
+    [creationMode]
   );
 
   useEffect(() => {
@@ -318,26 +317,11 @@ const App = () => {
   }, [handleNavigate]);
   const handleAuthSuccess = useCallback(() => {
     console.log('🎯 handleAuthSuccess called');
-    // Check if user came from paywall redirect
-    if (isBrowser) {
-      const searchParams = new URLSearchParams(window.location.search);
-      const isPaywallReason = searchParams.get('reason') === 'paywall';
-      
-      console.log('📍 Navigation decision:', { isPaywallReason, currentView });
-      
-      if (isPaywallReason) {
-        // Redirect to pricing page after login from paywall
-        console.log('➡️ Navigating to pricing (paywall reason)');
-        handleNavigate('pricing');
-      } else {
-        // Normal login flow - go to home
-        console.log('➡️ Navigating to home (normal login)');
-        handleNavigate('home');
-      }
-    } else {
-      console.log('➡️ Navigating to home (non-browser)');
-      handleNavigate('home');
-    }
+    // After successful login, always go to home page
+    // If user wants to subscribe, they can navigate to pricing from home
+    // This prevents redirect loops and ensures clean navigation
+    console.log('➡️ Navigating to home after successful login');
+    handleNavigate('home');
   }, [handleNavigate]);
   const renderContent = () => {
     return (

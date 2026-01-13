@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Mail } from 'lucide-react';
 import { EMAIL_REGEX } from '../../../constants/validation';
 import { useTranslation } from '../../../hooks/useTranslation';
-import { useAuth } from '../../../hooks/useAuth';
+import { useAuth } from '../../../contexts/AuthContext';
 import { AuthBackground } from './AuthBackground';
 
 interface ForgotPasswordProps {

@@ -1,5 +1,5 @@
-import { useRef } from 'react';
-import { Upload, Check, X, ArrowUp, ArrowDown } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Upload, Check, X, ArrowUp, ArrowDown, Video } from 'lucide-react';
 import type { BackgroundVideo, BackgroundSource, VideoPlacement } from './types';
 import { useTranslation } from '../../../hooks/useTranslation';
 
@@ -15,6 +15,65 @@ interface BackgroundTabProps {
   onFileRemove: () => void;
   onPlacementChange: (placement: VideoPlacement) => void;
 }
+
+interface BackgroundThumbnailProps {
+  video: BackgroundVideo;
+  isSelected: boolean;
+  onSelect: () => void;
+}
+
+const BackgroundThumbnail = ({ video, isSelected, onSelect }: BackgroundThumbnailProps) => {
+  const [imageError, setImageError] = useState(false);
+  const [imageLoading, setImageLoading] = useState(true);
+  
+  return (
+    <button
+      onClick={onSelect}
+      className={`relative aspect-[9/16] rounded-xl overflow-hidden border-2 transition-all ${
+        isSelected
+          ? 'border-blue-500 ring-2 ring-blue-500/30'
+          : 'border-transparent hover:border-zinc-600'
+      }`}
+      type="button"
+    >
+      {imageLoading && !imageError && (
+        <div className="absolute inset-0 bg-zinc-800 animate-pulse flex items-center justify-center z-0">
+          <Video className="w-6 h-6 text-zinc-600 animate-pulse" />
+        </div>
+      )}
+      {!imageError ? (
+        <img
+          src={video.thumbnail}
+          alt={`Background ${video.id}`}
+          className={`w-full h-full object-cover transition-opacity duration-300 ${
+            imageLoading ? 'opacity-0' : 'opacity-100'
+          }`}
+          loading="lazy"
+          decoding="async"
+          onLoad={() => setImageLoading(false)}
+          onError={() => {
+            setImageError(true);
+            setImageLoading(false);
+            // Silently handle thumbnail errors - don't spam console
+          }}
+        />
+      ) : (
+        <div className="w-full h-full bg-zinc-800 flex flex-col items-center justify-center">
+          <Video className="w-8 h-8 text-zinc-600 mb-2" />
+          <p className="text-xs text-zinc-500">Background</p>
+        </div>
+      )}
+      {isSelected && (
+        <div className="absolute top-2 right-2 w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center z-10">
+          <Check className="w-4 h-4 text-white" />
+        </div>
+      )}
+      <div className="absolute bottom-2 left-2 text-xs text-white bg-black/60 px-2 py-0.5 rounded z-10">
+        {video.duration}
+      </div>
+    </button>
+  );
+};
 export const BackgroundTab = ({
   backgroundSource,
   selectedBackground,
@@ -26,7 +85,7 @@ export const BackgroundTab = ({
   onFileUpload,
   onFileRemove,
   onPlacementChange,
-}) => {
+}: BackgroundTabProps) => {
   const { t } = useTranslation();
   const bgFileInputRef = useRef<HTMLInputElement>(null);
   const handleDragOver = (e: React.DragEvent) => {
@@ -72,31 +131,13 @@ export const BackgroundTab = ({
       </div>
       {backgroundSource === 'library' ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-          {backgrounds.map((video) => (
-            <button
+          {backgrounds.map((video: BackgroundVideo) => (
+            <BackgroundThumbnail
               key={video.id}
-              onClick={() => onBackgroundSelect(video.id)}
-              className={`relative aspect-[9/16] rounded-xl overflow-hidden border-2 transition-all ${
-                selectedBackground === video.id
-                  ? 'border-blue-500 ring-2 ring-blue-500/30'
-                  : 'border-transparent hover:border-zinc-600'
-              }`}
-              type="button"
-            >
-              <img
-                src={video.thumbnail}
-                alt="Background"
-                className="w-full h-full object-cover"
-              />
-              {selectedBackground === video.id && (
-                <div className="absolute top-2 right-2 w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center">
-                  <Check className="w-4 h-4 text-white" />
-                </div>
-              )}
-              <div className="absolute bottom-2 left-2 text-xs text-white bg-black/60 px-2 py-0.5 rounded">
-                {video.duration}
-              </div>
-            </button>
+              video={video}
+              isSelected={selectedBackground === video.id}
+              onSelect={() => onBackgroundSelect(video.id)}
+            />
           ))}
         </div>
       ) : (

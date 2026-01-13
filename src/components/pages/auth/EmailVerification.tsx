@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { ArrowLeft, Mail, CheckCircle } from 'lucide-react';
 import { useTranslation } from '../../../hooks/useTranslation';
-import { useAuth } from '../../../hooks/useAuth';
+import { useAuth } from '../../../contexts/AuthContext';
 import { AuthBackground } from './AuthBackground';
 
 interface EmailVerificationProps {

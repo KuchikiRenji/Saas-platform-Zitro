@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Music, Upload, Volume2, VolumeX, TrendingDown, Waves, Play, Pause, X } from 'lucide-react';
+import { useRef, useState, useEffect } from 'react';
+import { Music, Upload, Volume2, TrendingDown, Waves, Play, Pause, X } from 'lucide-react';
 import { BackgroundMusic } from './types';
 import { validateAudioFile } from './validation';
 
@@ -11,13 +11,15 @@ interface BackgroundMusicPanelProps {
 export const BackgroundMusicPanel = ({
   music,
   onChange,
-}) => {
+}: BackgroundMusicPanelProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [fileName, setFileName] = useState<string>('');
+  
+  // Sync fileName from music prop
+  const fileName = music?.file?.name || (music?.url ? 'Background Music' : '');
 
   const currentMusic: BackgroundMusic = music || {
     volume: 50,
@@ -27,22 +29,100 @@ export const BackgroundMusicPanel = ({
     duckingAmount: 50,
   };
 
+  // Debug: Log when music prop changes
+  useEffect(() => {
+    console.log('🎵 BackgroundMusicPanel - music prop changed:', {
+      hasMusic: !!music,
+      hasFile: !!music?.file,
+      hasUrl: !!music?.url,
+      fileName: music?.file?.name
+    });
+  }, [music]);
+
+  // Debug: Verify button is mounted
+  useEffect(() => {
+    console.log('🔍 BackgroundMusicPanel mounted, fileInputRef:', {
+      hasRef: !!fileInputRef.current,
+      refType: fileInputRef.current?.tagName,
+      refValue: fileInputRef.current
+    });
+    
+    // Test if button exists
+    const button = document.querySelector('.music-upload-button');
+    console.log('🔍 Button element found:', {
+      exists: !!button,
+      button: button
+    });
+  }, []);
+
   const updateMusic = (updates: Partial<BackgroundMusic>) => {
     onChange({ ...currentMusic, ...updates });
   };
 
   const handleFileSelect = async (file: File) => {
+    console.log('🎵 handleFileSelect called:', {
+      fileName: file.name,
+      fileType: file.type,
+      fileSize: file.size,
+      fileSizeMB: (file.size / (1024 * 1024)).toFixed(2)
+    });
+    
     setUploadError(null);
 
-    const validation = await validateAudioFile(file);
+    // Check file extension if MIME type is not available
+    const fileExtension = file.name.split('.').pop()?.toLowerCase();
+    const audioExtensions = ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'webm'];
+    const isAudioByExtension = fileExtension ? audioExtensions.includes(fileExtension) : false;
+    const isAudioByType = file.type.startsWith('audio/') || file.type === '' || file.type === 'application/octet-stream';
 
-    if (!validation.valid) {
-      setUploadError(validation.error || 'Invalid audio file');
+    if (!isAudioByType && !isAudioByExtension) {
+      const errorMsg = `Please select an audio file. Supported formats: ${audioExtensions.join(', ').toUpperCase()}`;
+      console.error('❌ Invalid file type:', file.type, 'Extension:', fileExtension);
+      setUploadError(errorMsg);
       return;
     }
 
-    setFileName(file.name);
-    updateMusic({ file, url: URL.createObjectURL(file) });
+    try {
+      console.log('✅ File type check passed, validating...');
+      const validation = await validateAudioFile(file);
+      console.log('📋 Validation result:', validation);
+
+      if (!validation.valid) {
+        const errorMsg = validation.error || 'Invalid audio file';
+        console.error('❌ Validation failed:', errorMsg);
+        setUploadError(errorMsg);
+        return;
+      }
+
+      // Clean up previous URL if it exists
+      if (currentMusic.url && currentMusic.url.startsWith('blob:')) {
+        console.log('🧹 Cleaning up previous blob URL');
+        URL.revokeObjectURL(currentMusic.url);
+      }
+      
+      const blobUrl = URL.createObjectURL(file);
+      console.log('📦 Created blob URL:', blobUrl);
+      
+      // Create updated music object with file and url
+      const updatedMusic: BackgroundMusic = {
+        ...currentMusic,
+        file,
+        url: blobUrl,
+      };
+      
+      console.log('📤 Calling onChange with:', {
+        hasFile: !!updatedMusic.file,
+        hasUrl: !!updatedMusic.url,
+        fileName: updatedMusic.file?.name,
+        volume: updatedMusic.volume
+      });
+      
+      onChange(updatedMusic);
+      console.log('✅ onChange called successfully');
+    } catch (error) {
+      console.error('❌ Error in handleFileSelect:', error);
+      setUploadError(error instanceof Error ? error.message : 'Failed to process audio file');
+    }
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -63,24 +143,209 @@ export const BackgroundMusicPanel = ({
     }
   };
 
-  const togglePlay = () => {
-    if (audioRef.current) {
-      if (isPlaying) {
+
+  // Initialize audio element when music is available
+  useEffect(() => {
+    if (!currentMusic.url) {
+      // Clean up if no music
+      if (audioRef.current) {
         audioRef.current.pause();
-      } else {
-        audioRef.current.play();
+        audioRef.current.src = '';
       }
-      setIsPlaying(!isPlaying);
+      return;
+    }
+
+    // Create audio element if it doesn't exist
+    if (!audioRef.current) {
+      const audio = document.createElement('audio');
+      audio.src = currentMusic.url;
+      audio.loop = true;
+      audio.preload = 'auto';
+      audio.volume = (currentMusic.volume || 50) / 100;
+      audioRef.current = audio;
+    }
+
+    const audio = audioRef.current;
+    
+    // Update source if changed
+    const fullUrl = new URL(currentMusic.url, window.location.href).href;
+    if (audio.src !== fullUrl && audio.src !== currentMusic.url) {
+      const wasPlaying = !audio.paused;
+      audio.src = currentMusic.url;
+      if (wasPlaying) {
+        audio.play().catch(console.error);
+      }
+    }
+    
+    // Update volume
+    audio.volume = (currentMusic.volume || 50) / 100;
+    
+    // Set up event listeners
+    const handlePlay = () => {
+      console.log('▶️ Audio play event');
+      setIsPlaying(true);
+    };
+    const handlePause = () => {
+      console.log('⏸️ Audio pause event');
+      setIsPlaying(false);
+    };
+    const handleEnded = () => {
+      console.log('⏹️ Audio ended event');
+      setIsPlaying(false);
+    };
+
+    audio.addEventListener('play', handlePlay);
+    audio.addEventListener('pause', handlePause);
+    audio.addEventListener('ended', handleEnded);
+
+    // Sync initial state
+    setIsPlaying(!audio.paused);
+
+    return () => {
+      audio.removeEventListener('play', handlePlay);
+      audio.removeEventListener('pause', handlePause);
+      audio.removeEventListener('ended', handleEnded);
+    };
+  }, [currentMusic.url, currentMusic.volume]);
+
+  // Stop music when tab becomes hidden (switched to another tab)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden && audioRef.current && isPlaying) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isPlaying]);
+
+  const togglePlay = async () => {
+    console.log('🎵 togglePlay called', {
+      hasAudioRef: !!audioRef.current,
+      hasUrl: !!currentMusic.url,
+      isPlaying,
+      audioPaused: audioRef.current?.paused
+    });
+
+    if (!currentMusic.url) {
+      console.warn('⚠️ No music URL available');
+      return;
+    }
+
+    // Create audio element if it doesn't exist
+    if (!audioRef.current) {
+      console.log('📝 Creating new audio element');
+      const audio = document.createElement('audio');
+      audio.src = currentMusic.url;
+      audio.loop = true;
+      audio.preload = 'auto';
+      audio.volume = (currentMusic.volume || 50) / 100;
+      audioRef.current = audio;
+      
+      // Set up event listeners
+      audio.addEventListener('play', () => {
+        console.log('▶️ Audio started playing');
+        setIsPlaying(true);
+      });
+      audio.addEventListener('pause', () => {
+        console.log('⏸️ Audio paused');
+        setIsPlaying(false);
+      });
+      audio.addEventListener('ended', () => {
+        console.log('⏹️ Audio ended');
+        setIsPlaying(false);
+      });
+    }
+
+    try {
+      const audio = audioRef.current;
+      
+      // Ensure audio source is set
+      const currentSrc = audio.src || '';
+      const musicUrl = currentMusic.url;
+      try {
+        const fullUrl = new URL(musicUrl, window.location.href).href;
+        if (currentSrc !== fullUrl && currentSrc !== musicUrl && !currentSrc.includes(musicUrl.split('/').pop() || '')) {
+          console.log('🔄 Updating audio source from', currentSrc, 'to', musicUrl);
+          audio.src = musicUrl;
+          // Wait a bit for the source to load
+          await new Promise<void>((resolve) => {
+            if (audio.readyState >= 2) {
+              resolve();
+            } else {
+              const handleLoad = () => resolve();
+              const handleError = () => resolve();
+              audio.addEventListener('loadeddata', handleLoad, { once: true });
+              audio.addEventListener('error', handleError, { once: true });
+              // Timeout after 2 seconds
+              setTimeout(() => resolve(), 2000);
+            }
+          });
+        }
+      } catch (e) {
+        // If URL constructor fails, just set the src directly
+        if (currentSrc !== musicUrl) {
+          console.log('🔄 Setting audio source directly to', musicUrl);
+          audio.src = musicUrl;
+        }
+      }
+      
+      // Set volume
+      audio.volume = (currentMusic.volume || 50) / 100;
+
+      if (isPlaying || !audio.paused) {
+        console.log('⏸️ Pausing audio');
+        audio.pause();
+      } else {
+        console.log('▶️ Starting audio playback');
+        try {
+          await audio.play();
+          console.log('✅ Audio playback started successfully');
+        } catch (playError) {
+          console.error('❌ Failed to play audio:', playError);
+          // Try loading the audio first
+          audio.load();
+          try {
+            await audio.play();
+            console.log('✅ Audio playback started after reload');
+          } catch (retryError) {
+            console.error('❌ Failed to play audio after reload:', retryError);
+          }
+        }
+      }
+    } catch (error) {
+      console.error('❌ Error toggling audio playback:', error);
+      // Try to get more info about the error
+      if (error instanceof Error) {
+        console.error('Error details:', error.message, error.stack);
+      }
     }
   };
 
   const removeMusic = () => {
-    if (currentMusic.url) {
+    console.log('🗑️ removeMusic called');
+    
+    // Stop playback first
+    setIsPlaying(false);
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+    
+    // Clean up blob URL
+    if (currentMusic.url && currentMusic.url.startsWith('blob:')) {
+      console.log('🧹 Cleaning up blob URL');
       URL.revokeObjectURL(currentMusic.url);
     }
-    setFileName('');
-    setIsPlaying(false);
+    
+    // Remove music from parent
     onChange(undefined);
+    console.log('✅ Music removed');
   };
 
   return (
@@ -166,6 +431,8 @@ export const BackgroundMusicPanel = ({
           transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
           background: rgba(147, 51, 234, 0.03);
           cursor: pointer;
+          position: relative;
+          pointer-events: auto;
         }
 
         .music-upload-zone.dragging {
@@ -214,11 +481,19 @@ export const BackgroundMusicPanel = ({
           cursor: pointer;
           transition: all 0.2s ease;
           box-shadow: 0 4px 16px rgba(147, 51, 234, 0.3);
+          position: relative;
+          z-index: 10;
+          pointer-events: auto !important;
+          touch-action: manipulation;
         }
 
         .music-upload-button:hover {
           transform: translateY(-2px);
           box-shadow: 0 6px 20px rgba(147, 51, 234, 0.4);
+        }
+
+        .music-upload-button:active {
+          transform: translateY(0);
         }
 
         .music-error {
@@ -260,6 +535,9 @@ export const BackgroundMusicPanel = ({
           cursor: pointer;
           transition: all 0.2s ease;
           box-shadow: 0 4px 16px rgba(147, 51, 234, 0.4);
+          pointer-events: auto;
+          position: relative;
+          z-index: 10;
         }
 
         .music-play-button:hover {
@@ -300,6 +578,9 @@ export const BackgroundMusicPanel = ({
           color: #f87171;
           cursor: pointer;
           transition: all 0.2s ease;
+          pointer-events: auto;
+          position: relative;
+          z-index: 10;
         }
 
         .music-remove-button:hover {
@@ -458,20 +739,71 @@ export const BackgroundMusicPanel = ({
           <div className="music-error">{uploadError}</div>
         )}
 
-        {!currentMusic.file && !currentMusic.url ? (
+        {(!music || (!music.file && !music.url)) ? (
           <div
             className={`music-upload-zone ${isDragging ? 'dragging' : ''}`}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={(e) => {
+              // Only trigger if clicking on the zone itself, not the button
+              const target = e.target as HTMLElement;
+              const isButtonClick = target.closest('.music-upload-button') !== null;
+              
+              if (!isButtonClick) {
+                console.log('🖱️ Upload zone clicked');
+                if (fileInputRef.current) {
+                  fileInputRef.current.click();
+                  console.log('✅ File input opened from zone click');
+                } else {
+                  console.error('❌ fileInputRef.current is null');
+                }
+              }
+            }}
           >
             <div className="music-upload-icon">
               <Upload size={32} color="#9333ea" strokeWidth={2} />
             </div>
             <div className="music-upload-text">Drop your audio file here</div>
             <div className="music-upload-hint">or click to browse • MP3, WAV, OGG • Max 500MB</div>
-            <button className="music-upload-button">
+            <button 
+              className="music-upload-button"
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                e.nativeEvent.stopImmediatePropagation();
+                console.log('🔘 Choose File button clicked');
+                console.log('📎 fileInputRef.current:', fileInputRef.current);
+                
+                if (fileInputRef.current) {
+                  try {
+                    // Use setTimeout to ensure it's not blocked
+                    setTimeout(() => {
+                      fileInputRef.current?.click();
+                      console.log('✅ File input click triggered');
+                    }, 10);
+                  } catch (error) {
+                    console.error('❌ Error clicking file input:', error);
+                  }
+                } else {
+                  console.error('❌ fileInputRef.current is null - input element not found!');
+                }
+              }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                console.log('🖱️ Button mousedown');
+              }}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                console.log('📱 Button touchstart');
+              }}
+              style={{
+                pointerEvents: 'auto',
+                zIndex: 10,
+                position: 'relative',
+              }}
+            >
               <Upload size={16} style={{ display: 'inline', marginRight: '8px', verticalAlign: 'middle' }} />
               Choose File
             </button>
@@ -479,7 +811,17 @@ export const BackgroundMusicPanel = ({
         ) : (
           <div className="music-player">
             <div className="music-player-header">
-              <button className="music-play-button" onClick={togglePlay}>
+              <button 
+                className="music-play-button" 
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  console.log('🎵 Play button clicked');
+                  togglePlay();
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
                 {isPlaying ? <Pause size={20} /> : <Play size={20} style={{ marginLeft: '2px' }} />}
               </button>
               <div className="music-file-info">
@@ -488,7 +830,17 @@ export const BackgroundMusicPanel = ({
                   {isPlaying ? 'Playing...' : 'Ready to play'}
                 </div>
               </div>
-              <button className="music-remove-button" onClick={removeMusic}>
+              <button 
+                className="music-remove-button" 
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  console.log('🗑️ Remove button clicked');
+                  removeMusic();
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
                 <X size={18} />
               </button>
             </div>
@@ -574,21 +926,42 @@ export const BackgroundMusicPanel = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept="audio/*"
-        style={{ display: 'none' }}
+        accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
+        style={{ 
+          display: 'none',
+          position: 'absolute',
+          opacity: 0,
+          width: 0,
+          height: 0,
+          pointerEvents: 'none'
+        }}
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) handleFileSelect(file);
+          console.log('📁 File input onChange triggered, file:', file ? {
+            name: file.name,
+            type: file.type,
+            size: file.size
+          } : 'no file');
+          
+          if (file) {
+            handleFileSelect(file);
+          } else {
+            console.warn('⚠️ No file selected');
+          }
+          
+          // Reset input after a delay to allow file processing
+          setTimeout(() => {
+            if (e.target) {
+              (e.target as HTMLInputElement).value = '';
+            }
+          }, 100);
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          console.log('📎 File input clicked directly');
         }}
       />
 
-      {currentMusic.url && (
-        <audio
-          ref={audioRef}
-          src={currentMusic.url}
-          onEnded={() => setIsPlaying(false)}
-        />
-      )}
     </div>
   );
 };

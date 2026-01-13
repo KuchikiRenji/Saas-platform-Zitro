@@ -2,7 +2,7 @@ import React from 'react';
 import { X, Check, Sparkles, Zap, Shield, Star, Crown, User } from 'lucide-react';
 import { useTranslation } from '../../hooks/useTranslation';
 import { usePaywallContext } from '../../contexts/PaywallContext';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuth } from '../../contexts/AuthContext';
 import styles from './PaywallModal.module.css';
 
 export const PaywallModal: React.FC = () => {

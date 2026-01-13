@@ -35,7 +35,7 @@ export function useCredits() {
   const [state, setState] = useState<CreditsState>({
     credits: null,
     transactions: [],
-    loading: true,
+    loading: false, // Start as false - don't block, fetch in background
     error: null,
   });
 
@@ -114,9 +114,17 @@ export function useCredits() {
   }, [user]);
 
   useEffect(() => {
+    // Fetch credits and transactions in background - don't block navigation
+    // If no user, don't fetch
+    if (!user) {
+      setState(prev => ({ ...prev, loading: false }));
+      return;
+    }
+    
+    // Fetch in background - non-blocking
     fetchCredits();
     fetchTransactions();
-  }, [fetchCredits, fetchTransactions]);
+  }, [fetchCredits, fetchTransactions, user]);
 
   useEffect(() => {
     if (!user) return;

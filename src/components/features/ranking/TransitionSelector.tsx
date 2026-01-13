@@ -176,6 +176,9 @@ export const TransitionSelector = ({
           text-align: center;
           position: relative;
           overflow: hidden;
+          width: 100%;
+          border: none;
+          font-family: inherit;
         }
 
         .transition-card::before {
@@ -347,6 +350,9 @@ export const TransitionSelector = ({
           display: flex;
           justify-content: space-between;
           align-items: center;
+          width: 100%;
+          text-align: left;
+          font-family: inherit;
         }
 
         .transition-timing-button:hover {
@@ -423,14 +429,20 @@ export const TransitionSelector = ({
           </div>
           <div className="transition-grid">
             {TRANSITIONS.map((transition) => (
-              <div
+              <button
+                type="button"
                 key={transition.type}
                 className={`transition-card ${settings.type === transition.type ? 'selected' : ''}`}
                 style={{
                   '--card-color': transition.color,
                   '--card-color-alpha': `${transition.color}40`,
                 } as React.CSSProperties}
-                onClick={() => updateSettings({ type: transition.type })}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  updateSettings({ type: transition.type });
+                }}
+                aria-label={`Select ${transition.label} transition`}
               >
                 <div className="transition-card-icon">
                   <transition.icon
@@ -440,7 +452,7 @@ export const TransitionSelector = ({
                   />
                 </div>
                 <div className="transition-card-label">{transition.label}</div>
-              </div>
+              </button>
             ))}
           </div>
         </div>
@@ -460,11 +472,18 @@ export const TransitionSelector = ({
               max="2.0"
               step="0.1"
               value={settings.duration}
-              onChange={(e) => updateSettings({ duration: Number(e.target.value) })}
+              onChange={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                updateSettings({ duration: Number(e.target.value) });
+              }}
               className="transition-slider"
               style={{
                 '--slider-percentage': `${((settings.duration - 0.2) / (2.0 - 0.2)) * 100}%`,
+                pointerEvents: 'auto',
+                zIndex: 10,
               } as React.CSSProperties}
+              aria-label={`Transition duration: ${settings.duration.toFixed(1)} seconds`}
             />
           </div>
 
@@ -475,17 +494,23 @@ export const TransitionSelector = ({
             </div>
             <div className="transition-timing-options">
               {TIMING_FUNCTIONS.map((func) => (
-                <div
+                <button
+                  type="button"
                   key={func.value}
                   className={`transition-timing-button ${settings.timingFunction === func.value ? 'selected' : ''}`}
-                  onClick={() => updateSettings({ timingFunction: func.value })}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    updateSettings({ timingFunction: func.value });
+                  }}
+                  aria-label={`Select ${func.label} timing function`}
                 >
                   <div className="transition-timing-text">
                     <div className="transition-timing-label">{func.label}</div>
                     <div className="transition-timing-description">{func.description}</div>
                   </div>
                   <div className="transition-timing-indicator" />
-                </div>
+                </button>
               ))}
             </div>
           </div>

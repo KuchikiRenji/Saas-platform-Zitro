@@ -27,6 +27,7 @@ export const SplitScreen = ({ onBack }: SplitScreenProps) => {
   const [state, setState] = useState<SplitScreenState>(INITIAL_STATE);
   const [validationError, setValidationError] = useState<string | null>(null);
   const progressIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const scriptProgressIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const updateState = useCallback(<K extends keyof SplitScreenState>(
     key: K,
     value: SplitScreenState[K]
@@ -38,6 +39,9 @@ export const SplitScreen = ({ onBack }: SplitScreenProps) => {
     return () => {
       if (progressIntervalRef.current) {
         clearInterval(progressIntervalRef.current);
+      }
+      if (scriptProgressIntervalRef.current) {
+        clearInterval(scriptProgressIntervalRef.current);
       }
       if (state.uploadedFileUrl) {
         URL.revokeObjectURL(state.uploadedFileUrl);
@@ -86,6 +90,20 @@ export const SplitScreen = ({ onBack }: SplitScreenProps) => {
       updateState('currentTab', 'upload');
       return;
     }
+    
+    // Check if background video is selected
+    const hasBackground = (state.backgroundSource === 'upload' && state.customBackgroundUrl) ||
+                          (state.backgroundSource === 'library' && state.selectedBackground);
+    if (!hasBackground) {
+      setValidationError('Please select or upload a background video first.');
+      updateState('currentTab', 'background');
+      return;
+    }
+    
+    if (!requireSubscription('Split Screen')) {
+      return;
+    }
+    
     updateState('isGenerating', true);
     updateState('generationProgress', 0);
     progressIntervalRef.current = setInterval(() => {
@@ -101,7 +119,7 @@ export const SplitScreen = ({ onBack }: SplitScreenProps) => {
         return { ...prev, generationProgress: newProgress };
       });
     }, GENERATION.INTERVAL_MS);
-  }, [state.uploadedFile, state.videoUrl, updateState]);
+  }, [state.uploadedFile, state.videoUrl, state.backgroundSource, state.customBackgroundUrl, state.selectedBackground, updateState, requireSubscription, t]);
 
   const handleGenerateScript = useCallback(async () => {
     const prompt = state.scriptPrompt.trim();
@@ -115,7 +133,16 @@ export const SplitScreen = ({ onBack }: SplitScreenProps) => {
     }
 
     updateState('isGenerating', true);
-    updateState('generationProgress', 0);
+    updateState('generationProgress', 1); // Start at 1%
+    
+    // Start progress animation from 1% to 99% while waiting for API
+    scriptProgressIntervalRef.current = setInterval(() => {
+      setState(prev => {
+        const newProgress = Math.min(prev.generationProgress + GENERATION.PROGRESS_STEP, 99);
+        return { ...prev, generationProgress: newProgress };
+      });
+    }, GENERATION.INTERVAL_MS);
+    
     try {
       const result = await scriptService.generateScript({
         prompt,
@@ -125,9 +152,22 @@ export const SplitScreen = ({ onBack }: SplitScreenProps) => {
         include_hooks: true,
         include_cta: false,
       });
+      
+      // Clear the progress interval
+      if (scriptProgressIntervalRef.current) {
+        clearInterval(scriptProgressIntervalRef.current);
+        scriptProgressIntervalRef.current = null;
+      }
+      
       updateState('generatedScript', result.script.trim());
-      updateState('generationProgress', 100);
+      updateState('generationProgress', 100); // Complete at 100%
     } catch (err) {
+      // Clear the progress interval on error
+      if (scriptProgressIntervalRef.current) {
+        clearInterval(scriptProgressIntervalRef.current);
+        scriptProgressIntervalRef.current = null;
+      }
+      
       const errorMessage = err instanceof Error ? err.message : 'Failed to generate script';
       if (errorMessage.includes('SUBSCRIPTION_REQUIRED') || errorMessage.includes('402')) {
         navigateToPricing();
@@ -161,8 +201,35 @@ export const SplitScreen = ({ onBack }: SplitScreenProps) => {
     }
   }, [state.currentTab, updateState]);
   const getSelectedTemplate = useCallback(() => {
-    return SUBTITLE_TEMPLATES.find(t => t.id === state.selectedSubtitleTemplate) || SUBTITLE_TEMPLATES[0];
-  }, [state.selectedSubtitleTemplate]);
+    const base =
+      SUBTITLE_TEMPLATES.find(t => t.id === state.selectedSubtitleTemplate) ||
+      SUBTITLE_TEMPLATES[0];
+
+    // Merge user overrides (font/color/stroke/bg) into the base template
+    // Preserve template properties: weight, style, transform
+    return {
+      ...base,
+      fontFamily: state.subtitleFont || base.fontFamily,
+      color:
+        base.color === 'gradient' || base.color === 'split'
+          ? base.color
+          : state.subtitleColor || base.color,
+      strokeWidth: state.strokeSize ?? base.strokeWidth,
+      strokeColor: state.strokeColor || base.strokeColor,
+      bgColor: state.subtitleBgColor || base.bgColor,
+      // Preserve template-specific properties
+      weight: base.weight,
+      style: base.style,
+      transform: base.transform,
+    };
+  }, [
+    state.selectedSubtitleTemplate,
+    state.subtitleFont,
+    state.subtitleColor,
+    state.strokeSize,
+    state.strokeColor,
+    state.subtitleBgColor,
+  ]);
   const getBackgroundVideoSrc = useCallback((): string | undefined => {
     if (state.backgroundSource === 'upload' && state.customBackgroundUrl) {
       return state.customBackgroundUrl;
@@ -293,7 +360,14 @@ export const SplitScreen = ({ onBack }: SplitScreenProps) => {
                     customBackgroundFile={state.customBackgroundFile}
                     customPlacement={state.customBackgroundPlacement}
                     onSourceChange={(source) => updateState('backgroundSource', source)}
-                    onBackgroundSelect={(id) => updateState('selectedBackground', id)}
+                    onBackgroundSelect={(id) => {
+                      // Toggle: if clicking the same video, deselect it
+                      if (state.selectedBackground === id) {
+                        updateState('selectedBackground', '');
+                      } else {
+                        updateState('selectedBackground', id);
+                      }
+                    }}
                     onFileUpload={handleBackgroundFileUpload}
                     onFileRemove={() => {
                       if (state.customBackgroundUrl) {
@@ -311,28 +385,46 @@ export const SplitScreen = ({ onBack }: SplitScreenProps) => {
                 {state.currentTab === 'subtitle' && (
                   <SubtitleTab
                     enabled={state.subtitlesEnabled}
-                    onEnabledChange={(enabled) => updateState('subtitlesEnabled', enabled)}
+                    onEnabledChange={(enabled: boolean) => updateState('subtitlesEnabled', enabled)}
                     templates={SUBTITLE_TEMPLATES}
                     selectedTemplate={state.selectedSubtitleTemplate}
-                    onTemplateSelect={(id) => updateState('selectedSubtitleTemplate', id)}
+                    onTemplateSelect={(id: string) => {
+                      const template = SUBTITLE_TEMPLATES.find(t => t.id === id);
+                      if (template) {
+                        // Update template selection
+                        updateState('selectedSubtitleTemplate', id);
+                        // Initialize colors from template (user can customize after)
+                        if (template.color !== 'gradient' && template.color !== 'split') {
+                          updateState('subtitleColor', template.color);
+                        }
+                        updateState('strokeColor', template.strokeColor);
+                        updateState('strokeSize', template.strokeWidth);
+                        updateState('subtitleBgColor', template.bgColor);
+                        updateState('subtitleFont', template.fontFamily);
+                      }
+                    }}
                     enableDrag={state.enableSubtitleDrag}
-                    onDragChange={(enabled) => updateState('enableSubtitleDrag', enabled)}
+                    onDragChange={(enabled: boolean) => updateState('enableSubtitleDrag', enabled)}
                     position={state.subtitlePosition}
-                    onPositionChange={(pos) => updateState('subtitlePosition', pos)}
+                    onPositionChange={(pos: SplitScreenState['subtitlePosition']) =>
+                      updateState('subtitlePosition', pos)
+                    }
                     customPosition={state.subtitleCustomPosition}
-                    onCustomPositionChange={(pos) => updateState('subtitleCustomPosition', pos)}
+                    onCustomPositionChange={(pos: SplitScreenState['subtitleCustomPosition']) =>
+                      updateState('subtitleCustomPosition', pos)
+                    }
                     font={state.subtitleFont}
-                    onFontChange={(font) => updateState('subtitleFont', font)}
+                    onFontChange={(font: string) => updateState('subtitleFont', font)}
                     color={state.subtitleColor}
-                    onColorChange={(color) => updateState('subtitleColor', color)}
+                    onColorChange={(color: string) => updateState('subtitleColor', color)}
                     size={state.subtitleSize}
-                    onSizeChange={(size) => updateState('subtitleSize', size)}
+                    onSizeChange={(size: number) => updateState('subtitleSize', size)}
                     strokeSize={state.strokeSize}
-                    onStrokeSizeChange={(size) => updateState('strokeSize', size)}
+                    onStrokeSizeChange={(size: number) => updateState('strokeSize', size)}
                     strokeColor={state.strokeColor}
-                    onStrokeColorChange={(color) => updateState('strokeColor', color)}
+                    onStrokeColorChange={(color: string) => updateState('strokeColor', color)}
                     bgColor={state.subtitleBgColor}
-                    onBgColorChange={(color) => updateState('subtitleBgColor', color)}
+                    onBgColorChange={(color: string) => updateState('subtitleBgColor', color)}
                   />
                 )}
               </div>

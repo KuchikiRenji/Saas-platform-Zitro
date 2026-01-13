@@ -8,6 +8,7 @@ interface ClipTimingControlProps {
   videoDuration?: number;
   onDurationChange: (duration: number) => void;
   onTrimChange: (start: number, end: number) => void;
+  allowTrim?: boolean;
 }
 
 export const ClipTimingControl = ({
@@ -17,6 +18,7 @@ export const ClipTimingControl = ({
   videoDuration = 30,
   onDurationChange,
   onTrimChange,
+  allowTrim = true,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const effectiveTrimEnd = trimEnd ?? videoDuration;
@@ -53,10 +55,24 @@ export const ClipTimingControl = ({
           cursor: pointer;
           transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
           border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+          user-select: none;
+          -webkit-user-select: none;
+          -moz-user-select: none;
+          -ms-user-select: none;
+          position: relative;
+          z-index: 1;
+          width: 100%;
+          border: none;
+          background: transparent;
+          text-align: left;
         }
 
         .timing-header:hover {
           background: rgba(255, 255, 255, 0.02);
+        }
+
+        .timing-header:active {
+          background: rgba(255, 255, 255, 0.04);
         }
 
         .timing-header-left {
@@ -337,7 +353,17 @@ export const ClipTimingControl = ({
         }
       `}</style>
 
-      <div className="timing-header" onClick={() => setIsExpanded(!isExpanded)}>
+      <button
+        type="button"
+        className="timing-header"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsExpanded(!isExpanded);
+        }}
+        aria-expanded={isExpanded}
+        aria-label="Toggle clip duration settings"
+      >
         <div className="timing-header-left">
           <div className="timing-icon-wrapper">
             <Clock size={16} color="#ffffff" />
@@ -352,7 +378,7 @@ export const ClipTimingControl = ({
             <path d="M2 4L6 8L10 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
         </div>
-      </div>
+      </button>
 
       <div className={`timing-content ${isExpanded ? 'expanded' : ''}`}>
         <div className="timing-inner">
@@ -365,8 +391,13 @@ export const ClipTimingControl = ({
               {TIMING_PRESETS.map((preset) => (
                 <button
                   key={preset.value}
+                  type="button"
                   className={`timing-preset-btn ${clipDuration === preset.value ? 'active' : ''}`}
-                  onClick={() => onDurationChange(preset.value)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onDurationChange(preset.value);
+                  }}
                 >
                   <preset.icon size={16} />
                   {preset.label}
@@ -397,72 +428,76 @@ export const ClipTimingControl = ({
             </div>
           </div>
 
-          <div className="timing-section">
-            <div className="timing-section-title">
-              <Scissors size={12} />
-              Trim Video
-            </div>
-            <div className="timing-trim-visual">
-              <div
-                className="timing-trim-track"
-                style={{
-                  left: `${(trimStart / videoDuration) * 100}%`,
-                  right: `${((videoDuration - effectiveTrimEnd) / videoDuration) * 100}%`,
-                }}
-              />
-              <div className="timing-trim-markers">
-                <div className="timing-trim-marker">
-                  <Rewind size={10} />
-                  {formatTime(trimStart)}
+          {allowTrim && (
+            <>
+              <div className="timing-section">
+                <div className="timing-section-title">
+                  <Scissors size={12} />
+                  Trim Video
                 </div>
-                <div className="timing-trim-marker">
-                  {formatTime(effectiveTrimEnd)}
-                  <FastForward size={10} />
+                <div className="timing-trim-visual">
+                  <div
+                    className="timing-trim-track"
+                    style={{
+                      left: `${(trimStart / videoDuration) * 100}%`,
+                      right: `${((videoDuration - effectiveTrimEnd) / videoDuration) * 100}%`,
+                    }}
+                  />
+                  <div className="timing-trim-markers">
+                    <div className="timing-trim-marker">
+                      <Rewind size={10} />
+                      {formatTime(trimStart)}
+                    </div>
+                    <div className="timing-trim-marker">
+                      {formatTime(effectiveTrimEnd)}
+                      <FastForward size={10} />
+                    </div>
+                  </div>
+                </div>
+                <div className="timing-slider-group">
+                  <div className="timing-slider-label">
+                    <span className="timing-slider-name">Trim Start</span>
+                    <span className="timing-slider-value">{formatTime(trimStart)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max={videoDuration}
+                    step="0.1"
+                    value={trimStart}
+                    onChange={(e) => onTrimChange(Number(e.target.value), effectiveTrimEnd)}
+                    className="timing-slider"
+                  />
+                </div>
+                <div className="timing-slider-group">
+                  <div className="timing-slider-label">
+                    <span className="timing-slider-name">Trim End</span>
+                    <span className="timing-slider-value">{formatTime(effectiveTrimEnd)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={trimStart}
+                    max={videoDuration}
+                    step="0.1"
+                    value={effectiveTrimEnd}
+                    onChange={(e) => onTrimChange(trimStart, Number(e.target.value))}
+                    className="timing-slider"
+                  />
                 </div>
               </div>
-            </div>
-            <div className="timing-slider-group">
-              <div className="timing-slider-label">
-                <span className="timing-slider-name">Trim Start</span>
-                <span className="timing-slider-value">{formatTime(trimStart)}</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max={videoDuration}
-                step="0.1"
-                value={trimStart}
-                onChange={(e) => onTrimChange(Number(e.target.value), effectiveTrimEnd)}
-                className="timing-slider"
-              />
-            </div>
-            <div className="timing-slider-group">
-              <div className="timing-slider-label">
-                <span className="timing-slider-name">Trim End</span>
-                <span className="timing-slider-value">{formatTime(effectiveTrimEnd)}</span>
-              </div>
-              <input
-                type="range"
-                min={trimStart}
-                max={videoDuration}
-                step="0.1"
-                value={effectiveTrimEnd}
-                onChange={(e) => onTrimChange(trimStart, Number(e.target.value))}
-                className="timing-slider"
-              />
-            </div>
-          </div>
 
-          <div className="timing-stats">
-            <div className="timing-stat">
-              <div className="timing-stat-label">Actual Duration</div>
-              <div className="timing-stat-value">{formatTime(effectiveTrimEnd - trimStart)}</div>
-            </div>
-            <div className="timing-stat">
-              <div className="timing-stat-label">Total Video</div>
-              <div className="timing-stat-value">{formatTime(videoDuration)}</div>
-            </div>
-          </div>
+              <div className="timing-stats">
+                <div className="timing-stat">
+                  <div className="timing-stat-label">Actual Duration</div>
+                  <div className="timing-stat-value">{formatTime(effectiveTrimEnd - trimStart)}</div>
+                </div>
+                <div className="timing-stat">
+                  <div className="timing-stat-label">Total Video</div>
+                  <div className="timing-stat-value">{formatTime(videoDuration)}</div>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

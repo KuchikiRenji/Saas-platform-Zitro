@@ -32,7 +32,7 @@ import { CardSkeleton } from '../../common/atoms/Skeleton';
 import { getRecentProjects, ProjectItem } from '../library';
 import { QUICK_TOOLS, FULL_VIDEO_TOOLS, viewTypeToFeatureId } from '../../../constants/home';
 import { UserMenu } from '../../common/UserMenu';
-import { useAuth } from '../../../hooks/useAuth';
+import { useAuth } from '../../../contexts/AuthContext';
 import { supabase } from '../../../lib/supabase';
 
 const TOOLS_GRID_CLASS = 'grid grid-cols-3 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-4 lg:gap-5';
@@ -289,89 +289,24 @@ export const MainGrid = ({ onNavigate }: MainGridProps) => {
   
   const displayName = getUserDisplayName();
 
-  // Check for token when user is on home page
+  // Use centralized auth state - no need for direct session checks
   useEffect(() => {
-    const checkToken = async () => {
-      // Always check direct session first, even if user from hook is not available yet
-      try {
-        const { data: { session: directSession }, error } = await supabase.auth.getSession();
-        
-        if (directSession?.access_token && directSession?.user) {
-          console.log('🏠 Home page - Token found via direct session check:', {
-            hasUser: !!user,
-            userId: user?.id || directSession.user.id,
-            userEmail: user?.email || directSession.user.email,
-            hasSession: !!session,
-            hasAccessToken: !!directSession.access_token,
-            tokenLength: directSession.access_token.length,
-            tokenPreview: `${directSession.access_token.substring(0, 20)}...`,
-            sessionExpiresAt: directSession.expires_at ? new Date(directSession.expires_at * 1000).toISOString() : 'N/A',
-            timestamp: new Date().toISOString()
-          });
+    if (user && session?.access_token) {
+      console.log('🏠 Home page - Auth state from context:', {
+        hasUser: !!user,
+        userId: user.id,
+        userEmail: user.email,
+        hasSession: !!session,
+        hasAccessToken: !!session.access_token,
+        hasProfile: !!profile,
+        timestamp: new Date().toISOString()
+      });
 
-          // Verify token can be used for identification
-          const { data: { user: tokenUser }, error: tokenError } = await supabase.auth.getUser(directSession.access_token);
-          console.log('✅ Token validation result:', {
-            canIdentifyUser: !!tokenUser,
-            userId: tokenUser?.id,
-            userEmail: tokenUser?.email,
-            tokenValid: !tokenError,
-            tokenError: tokenError?.message
-          });
-
-          // If we have a token user but no profile yet, try to get display name from profile
-          if (tokenUser && !profile?.display_name) {
-            try {
-              const { data: userProfile } = await supabase
-                .from('users_profile')
-                .select('display_name')
-                .eq('id', tokenUser.id)
-                .single();
-              
-              if (userProfile?.display_name) {
-                setUserDisplayName(userProfile.display_name);
-                console.log('✅ User display name loaded from profile:', userProfile.display_name);
-              } else if (tokenUser.email) {
-                // Fallback to email username
-                setUserDisplayName(tokenUser.email.split('@')[0]);
-              }
-            } catch (profileError) {
-              console.warn('⚠️ Could not fetch profile for display name:', profileError);
-              // Fallback to email username
-              if (tokenUser.email) {
-                setUserDisplayName(tokenUser.email.split('@')[0]);
-              }
-            }
-          }
-
-          // Also log hook state for comparison
-          if (user || session) {
-            console.log('📊 Hook state comparison:', {
-              hasUserFromHook: !!user,
-              hasSessionFromHook: !!session,
-              hookUserId: user?.id,
-              hookSessionToken: session?.access_token ? `${session.access_token.substring(0, 20)}...` : 'N/A'
-            });
-          }
-        } else {
-          console.log('ℹ️ Home page - No session found in Supabase');
-          if (error) {
-            console.warn('⚠️ Session check error:', error.message);
-          }
-        }
-      } catch (err) {
-        console.error('❌ Error checking token:', err);
-      }
-    };
-
-    // Check token regardless of hook state (direct session is more reliable)
-    // Add a small delay to ensure auth state has time to propagate
-    const timeoutId = setTimeout(() => {
-      checkToken();
-    }, 100);
-
-    return () => clearTimeout(timeoutId);
-  }, [user, session]);
+      // Profile is managed by AuthContext, will be available when loaded
+    } else {
+      console.log('ℹ️ Home page - No authenticated user (using centralized auth state)');
+    }
+  }, [user, session, profile]);
   const platformLabels = {
     instagram: t('common.platform.instagram'),
     tiktok: t('common.platform.tiktok'),

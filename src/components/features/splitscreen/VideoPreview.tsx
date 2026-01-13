@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback, useState } from 'react';
+import { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { VideoControls } from '../../shared/VideoControls';
 import { SubtitleDisplay } from './SubtitlePreview';
 import type { SplitVariant, SubtitleTemplate, SubtitlePosition, VideoPlacement, SubtitleCustomPosition } from './types';
@@ -64,19 +64,26 @@ export const VideoPreview = ({
 }: VideoPreviewProps) => {
   const mainVideoRef = useRef<HTMLVideoElement>(null);
   const bgVideoRef = useRef<HTMLVideoElement>(null);
+  const bgVideoRef2 = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const subtitleRef = useRef<HTMLDivElement>(null);
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const [isDraggingSubtitle, setIsDraggingSubtitle] = useState(false);
+  const [bgVideoError, setBgVideoError] = useState(false);
+  const [bgVideoLoading, setBgVideoLoading] = useState(false);
+  const [previousPoster, setPreviousPoster] = useState<string | undefined>(backgroundPoster);
   useEffect(() => {
     const mainVideo = mainVideoRef.current;
     const bgVideo = bgVideoRef.current;
+    const bgVideo2 = bgVideoRef2.current;
     if (isPlaying) {
       mainVideo?.play().catch(() => onPlayingChange(false));
       bgVideo?.play().catch(() => {});
+      bgVideo2?.play().catch(() => {});
     } else {
       mainVideo?.pause();
       bgVideo?.pause();
+      bgVideo2?.pause();
     }
   }, [isPlaying, onPlayingChange]);
   useEffect(() => {
@@ -88,6 +95,10 @@ export const VideoPreview = ({
       bgVideoRef.current.muted = isMuted;
       bgVideoRef.current.volume = backgroundVolume;
     }
+    if (bgVideoRef2.current) {
+      bgVideoRef2.current.muted = isMuted;
+      bgVideoRef2.current.volume = backgroundVolume;
+    }
   }, [isMuted, mainVolume, backgroundVolume]);
   const handleTimeUpdate = useCallback(() => {
     if (mainVideoRef.current) {
@@ -95,6 +106,9 @@ export const VideoPreview = ({
       onTimeUpdate(time);
       if (bgVideoRef.current && Math.abs(bgVideoRef.current.currentTime - time) > 0.5) {
         bgVideoRef.current.currentTime = time;
+      }
+      if (bgVideoRef2.current && Math.abs(bgVideoRef2.current.currentTime - time) > 0.5) {
+        bgVideoRef2.current.currentTime = time;
       }
     }
   }, [onTimeUpdate]);
@@ -112,6 +126,9 @@ export const VideoPreview = ({
       mainVideoRef.current.currentTime = newTime;
       if (bgVideoRef.current) {
         bgVideoRef.current.currentTime = newTime;
+      }
+      if (bgVideoRef2.current) {
+        bgVideoRef2.current.currentTime = newTime;
       }
       onTimeUpdate(newTime);
     }
@@ -202,11 +219,96 @@ export const VideoPreview = ({
     return positionStyles[subtitlePosition] || positionStyles.bottom;
   }, [subtitlePosition, subtitleCustomPosition, enableSubtitleDrag]);
 
+  // Handle smooth video transitions when background changes
+  useEffect(() => {
+    // Keep previous poster visible during transition
+    if (backgroundPoster) {
+      setPreviousPoster(backgroundPoster);
+    }
+    
+    // Reset error state
+    setBgVideoError(false);
+    setBgVideoLoading(true);
+    
+    // Preload new video before switching
+    const preloadVideo = (videoElement: HTMLVideoElement | null) => {
+      if (!videoElement || !backgroundVideoSrc) return;
+      
+      // Set source and preload
+      videoElement.src = backgroundVideoSrc;
+      videoElement.load();
+      
+      // Wait for video to be ready before showing
+      const handleCanPlay = () => {
+        setBgVideoLoading(false);
+        videoElement.removeEventListener('canplay', handleCanPlay);
+        videoElement.removeEventListener('error', handleError);
+      };
+      
+      const handleError = () => {
+        setBgVideoLoading(false);
+        setBgVideoError(true);
+        videoElement.removeEventListener('canplay', handleCanPlay);
+        videoElement.removeEventListener('error', handleError);
+      };
+      
+      videoElement.addEventListener('canplay', handleCanPlay, { once: true });
+      videoElement.addEventListener('error', handleError, { once: true });
+      
+      // If video is already loaded, show immediately
+      if (videoElement.readyState >= 3) {
+        setBgVideoLoading(false);
+        videoElement.removeEventListener('canplay', handleCanPlay);
+        videoElement.removeEventListener('error', handleError);
+      }
+    };
+    
+    preloadVideo(bgVideoRef.current);
+    preloadVideo(bgVideoRef2.current);
+    
+    // Fallback: if loading takes too long, show anyway
+    const timeout = setTimeout(() => {
+      setBgVideoLoading(false);
+    }, 2000);
+    
+    return () => {
+      clearTimeout(timeout);
+    };
+  }, [backgroundVideoSrc, backgroundPoster]);
+
+  // Helper to check if URL is external (not a blob URL)
+  const isExternalUrl = (url: string | undefined): boolean => {
+    if (!url) return false;
+    return url.startsWith('http://') || url.startsWith('https://');
+  };
+
   const isVertical = splitVariant === 'vertical';
   const isMainOnFirst = isVertical ? mainVideoPlacement === 'left' : mainVideoPlacement === 'top';
   const splitStartPercent = Math.max(20, Math.min(80, splitRatio * 100));
   const firstStyle = isVertical ? { width: `${splitStartPercent}%` } : { height: `${splitStartPercent}%` };
   const secondStyle = isVertical ? { width: `${100 - splitStartPercent}%` } : { height: `${100 - splitStartPercent}%` };
+
+  // Derive a short subtitle snippet (up to 6 words) based on current playback time
+  const subtitleSnippet = useMemo(() => {
+    if (!subtitleText) return undefined;
+
+    const content = subtitleText.replace(/\s+/g, ' ').trim();
+    if (!content) return undefined;
+
+    const words = content.split(' ').filter(Boolean);
+    if (words.length === 0) return undefined;
+
+    // Use a natural reading pace independent of script length
+    const TARGET_WORDS_PER_SECOND = 1.5; // ~1.5 words/sec for comfortable reading
+    const rawIndex = Math.floor(currentTime * TARGET_WORDS_PER_SECOND);
+    const index = Math.min(rawIndex, Math.max(0, words.length - 1));
+
+    // Take a window of up to 6 words starting at the computed index
+    const start = Math.max(0, index);
+    const end = Math.min(words.length, start + 6);
+
+    return words.slice(start, end).join(' ');
+  }, [subtitleText, currentTime]);
 
   return (
     <div className="flex flex-col gap-4 w-full max-w-[280px] lg:w-[280px] flex-shrink-0">
@@ -238,40 +340,60 @@ export const VideoPreview = ({
                 </div>
               )
             ) : (
-              backgroundVideoSrc ? (
+              <>
+                {/* Show poster image during loading or as fallback */}
+                {(bgVideoLoading || bgVideoError || !backgroundVideoSrc) && (previousPoster || backgroundPoster) && (
+                  <img
+                    src={backgroundPoster || previousPoster}
+                    alt="Background"
+                    className={`w-full h-full object-cover opacity-90 transition-opacity duration-300 ${
+                      bgVideoLoading ? 'opacity-100' : 'opacity-90'
+                    }`}
+                    loading="eager"
+                    decoding="async"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                )}
+                {/* Video element - hidden during loading to prevent flicker */}
+                {backgroundVideoSrc && !bgVideoError && (
                 <video
                   ref={bgVideoRef}
                   src={backgroundVideoSrc}
-                  className="w-full h-full object-cover"
+                    className={`w-full h-full object-cover transition-opacity duration-300 ${
+                      bgVideoLoading ? 'opacity-0' : 'opacity-100'
+                    }`}
                   loop
                   muted
                   autoPlay
                   playsInline
-                  poster={backgroundPoster || undefined}
+                    preload="metadata"
+                    poster={backgroundPoster || previousPoster || undefined}
+                    crossOrigin={isExternalUrl(backgroundVideoSrc) ? "anonymous" : undefined}
                   onError={(e) => {
+                      if (e.currentTarget.readyState > 0) {
+                        console.warn('Background video failed to load:', backgroundVideoSrc);
+                      }
+                      setBgVideoError(true);
+                      setBgVideoLoading(false);
                     e.currentTarget.style.display = 'none';
-                    const parent = e.currentTarget.parentElement;
-                    if (parent && backgroundPoster) {
-                      const img = document.createElement('img');
-                      img.src = backgroundPoster;
-                      img.className = "w-full h-full object-cover opacity-90";
-                      parent.appendChild(img);
-                    }
+                    }}
+                    onCanPlay={() => {
+                      setBgVideoLoading(false);
+                    }}
+                    onLoadStart={() => {
+                      setBgVideoError(false);
                   }}
                 />
-              ) : backgroundPoster ? (
-                <img
-                  src={backgroundPoster}
-                  alt="Background"
-                  className="w-full h-full object-cover opacity-90"
-                  loading="lazy"
-                  decoding="async"
-                />
-              ) : (
+                )}
+                {/* Fallback when no video or poster */}
+                {!backgroundVideoSrc && !backgroundPoster && !previousPoster && (
                 <div className="w-full h-full bg-zinc-800 flex items-center justify-center text-zinc-500 text-sm">
                   Select background
                 </div>
-              )
+                )}
+              </>
             )}
           </div>
 
@@ -298,40 +420,60 @@ export const VideoPreview = ({
                 </div>
               )
             ) : (
-              backgroundVideoSrc ? (
+              <>
+                {/* Show poster image during loading or as fallback */}
+                {(bgVideoLoading || bgVideoError || !backgroundVideoSrc) && (previousPoster || backgroundPoster) && (
+                  <img
+                    src={backgroundPoster || previousPoster}
+                    alt="Background"
+                    className={`w-full h-full object-cover opacity-90 transition-opacity duration-300 ${
+                      bgVideoLoading ? 'opacity-100' : 'opacity-90'
+                    }`}
+                    loading="eager"
+                    decoding="async"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                )}
+                {/* Video element - hidden during loading to prevent flicker */}
+                {backgroundVideoSrc && !bgVideoError && (
                 <video
-                  ref={bgVideoRef}
+                    ref={bgVideoRef2}
                   src={backgroundVideoSrc}
-                  className="w-full h-full object-cover"
+                    className={`w-full h-full object-cover transition-opacity duration-300 ${
+                      bgVideoLoading ? 'opacity-0' : 'opacity-100'
+                    }`}
                   loop
                   muted
                   autoPlay
                   playsInline
-                  poster={backgroundPoster || undefined}
+                    preload="metadata"
+                    poster={backgroundPoster || previousPoster || undefined}
+                    crossOrigin={isExternalUrl(backgroundVideoSrc) ? "anonymous" : undefined}
                   onError={(e) => {
+                      if (e.currentTarget.readyState > 0) {
+                        console.warn('Background video failed to load:', backgroundVideoSrc);
+                      }
+                      setBgVideoError(true);
+                      setBgVideoLoading(false);
                     e.currentTarget.style.display = 'none';
-                    const parent = e.currentTarget.parentElement;
-                    if (parent && backgroundPoster) {
-                      const img = document.createElement('img');
-                      img.src = backgroundPoster;
-                      img.className = "w-full h-full object-cover opacity-90";
-                      parent.appendChild(img);
-                    }
+                    }}
+                    onCanPlay={() => {
+                      setBgVideoLoading(false);
+                    }}
+                    onLoadStart={() => {
+                      setBgVideoError(false);
                   }}
                 />
-              ) : backgroundPoster ? (
-                <img
-                  src={backgroundPoster}
-                  alt="Background"
-                  className="w-full h-full object-cover opacity-90"
-                  loading="lazy"
-                  decoding="async"
-                />
-              ) : (
+                )}
+                {/* Fallback when no video or poster */}
+                {!backgroundVideoSrc && !backgroundPoster && !previousPoster && (
                 <div className="w-full h-full bg-zinc-800 flex items-center justify-center text-zinc-500 text-sm">
                   Select background
                 </div>
-              )
+                )}
+              </>
             )}
           </div>
         </div>
@@ -360,7 +502,7 @@ export const VideoPreview = ({
               template={template}
               position={subtitlePosition === 'custom' ? 'center' : subtitlePosition}
               fontSize={subtitleSize}
-              text={subtitleText}
+              text={subtitleSnippet}
             />
             {enableSubtitleDrag && subtitlePosition === 'custom' && (
               <div className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 rounded-full opacity-50" />

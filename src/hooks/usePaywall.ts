@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 import { usePaywallContext } from '../contexts/PaywallContext';
 
 export function usePaywall() {
-  const { user, profile } = useAuth();
+  const { user, profile, loading } = useAuth();
   const { isActive } = useSubscription();
   const { showPaywall } = usePaywallContext();
 
@@ -15,25 +15,35 @@ export function usePaywall() {
   }, []);
 
   const requireSubscription = useCallback((featureName?: string): boolean => {
-    // Step 1: First check if user is authenticated (has valid session/token)
+    // Step 1: Wait for auth to finish loading before making decisions
+    if (loading) {
+      console.log('⏳ Auth still loading, deferring subscription check...');
+      return false;
+    }
+
+    // Step 2: Check if user is authenticated (has valid session/token)
     if (!user) {
-      // User is not logged in - navigate to login page
+      console.log('🔒 User not authenticated, redirecting to login...');
+      // User is not logged in - navigate to login page WITHOUT paywall reason
+      // This ensures user returns to home after login, not pricing page
       window.dispatchEvent(new CustomEvent('app:navigate', { 
-        detail: { view: 'login', search: '?reason=paywall' } 
+        detail: { view: 'login', search: '' } 
       }));
       return false;
     }
 
-    // Step 2: User is authenticated - check subscription status
+    // Step 3: User is authenticated - check subscription status
     if (!isActive && !profile?.is_admin) {
+      console.log('💳 User needs subscription, showing paywall...');
       // User is logged in but doesn't have active subscription - show paywall/pricing
       showPaywall(featureName);
       return false;
     }
 
-    // Step 3: User is authenticated and has active subscription - allow access
+    // Step 4: User is authenticated and has active subscription - allow access
+    console.log('✅ User authorized, allowing feature access');
     return true;
-  }, [user, isActive, showPaywall, profile?.is_admin]);
+  }, [user, loading, isActive, showPaywall, profile?.is_admin]);
 
   return {
     isBlocked: !user || (!isActive && !profile?.is_admin),

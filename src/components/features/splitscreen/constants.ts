@@ -20,15 +20,59 @@ export const SUBTITLE_TEMPLATES: SubtitleTemplate[] = [
   { id: 'gradient', name: 'Gradient', fontFamily: 'var(--type-family-display)', color: 'gradient', strokeColor: 'transparent', strokeWidth: 0, bgColor: 'transparent', style: 'normal', weight: 'black', transform: 'uppercase' },
   { id: 'split', name: 'Split', fontFamily: 'var(--type-family-display)', color: 'split', strokeColor: 'transparent', strokeWidth: 0, bgColor: 'transparent', style: 'normal', weight: 'black', transform: 'uppercase' },
 ];
+// Note: Pexels and Vimeo videos may have CORS/403 restrictions
+// Consider hosting videos on your own CDN or using a video proxy service
 export const BACKGROUND_VIDEOS: BackgroundVideo[] = [
-  { id: 'minecraft-parkour', src: 'https://videos.pexels.com/video-files/5928014/5928014-uhd_1080_1920_30fps.mp4', thumbnail: 'https://images.pexels.com/photos/5928014/pexels-photo-5928014.jpeg?auto=compress&cs=tinysrgb&dpr=1&w=500', duration: '10:55' },
-  { id: 'gta-stunts', src: 'https://videos.pexels.com/video-files/4678261/4678261-hd_1080_1920_30fps.mp4', thumbnail: 'https://images.pexels.com/photos/4678261/pexels-photo-4678261.jpeg?auto=compress&cs=tinysrgb&dpr=1&w=500', duration: '08:20' },
-  { id: 'subway-surfers', src: 'https://player.vimeo.com/external/517090025.sd.mp4?s=6e0c6a5a0f5a7a7a7a7a7a7a7a7a7a7a7a7a7a7a&profile_id=165', thumbnail: '/split-screen.webp', duration: '05:00' },
-  { id: 'satisfying-soap', src: 'https://videos.pexels.com/video-files/8063953/8063953-hd_1080_1920_30fps.mp4', thumbnail: 'https://images.pexels.com/photos/8063953/pexels-photo-8063953.jpeg?auto=compress&cs=tinysrgb&dpr=1&w=500', duration: '03:00' },
-  { id: 'aesthetic-rain', src: 'https://videos.pexels.com/video-files/4133023/4133023-hd_1080_1920_30fps.mp4', thumbnail: 'https://images.pexels.com/photos/4133023/pexels-photo-4133023.jpeg?auto=compress&cs=tinysrgb&dpr=1&w=500', duration: '20:00' },
-  { id: 'minimal-desk', src: 'https://videos.pexels.com/video-files/14402560/14402560-uhd_1080_1920_30fps.mp4', thumbnail: 'https://images.pexels.com/photos/14402560/pexels-photo-14402560.jpeg?auto=compress&cs=tinysrgb&dpr=1&w=500', duration: '10:00' },
-  { id: 'ocean-drone', src: 'https://videos.pexels.com/video-files/2025634/2025634-hd_1080_1920_30fps.mp4', thumbnail: 'https://images.pexels.com/photos/2025634/pexels-photo-2025634.jpeg?auto=compress&cs=tinysrgb&dpr=1&w=500', duration: '09:00' },
-  { id: 'city-night', src: 'https://videos.pexels.com/video-files/4678261/4678261-hd_1080_1920_30fps.mp4', thumbnail: 'https://images.pexels.com/photos/4678261/pexels-photo-4678261.jpeg?auto=compress&cs=tinysrgb&dpr=1&w=500', duration: '15:00' },
+  // Using sample videos from public CDNs that support CORS
+  // Replace these with your own hosted videos for production
+  { 
+    id: 'minecraft-parkour', 
+    src: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4', 
+    thumbnail: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/BigBuckBunny.jpg', 
+    duration: '10:55' 
+  },
+  { 
+    id: 'gta-stunts', 
+    src: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4', 
+    thumbnail: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ElephantsDream.jpg', 
+    duration: '08:20' 
+  },
+  { 
+    id: 'subway-surfers', 
+    src: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4', 
+    thumbnail: '/split-screen.png', 
+    duration: '05:00' 
+  },
+  { 
+    id: 'satisfying-soap', 
+    src: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4', 
+    thumbnail: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ForBiggerEscapes.jpg', 
+    duration: '03:00' 
+  },
+  { 
+    id: 'aesthetic-rain', 
+    src: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4', 
+    thumbnail: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ForBiggerFun.jpg', 
+    duration: '20:00' 
+  },
+  { 
+    id: 'minimal-desk', 
+    src: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4', 
+    thumbnail: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ForBiggerJoyrides.jpg', 
+    duration: '10:00' 
+  },
+  { 
+    id: 'ocean-drone', 
+    src: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4', 
+    thumbnail: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ForBiggerMeltdowns.jpg', 
+    duration: '09:00' 
+  },
+  { 
+    id: 'city-night', 
+    src: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4', 
+    thumbnail: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/Sintel.jpg', 
+    duration: '15:00' 
+  },
 ];
 export const FONT_OPTIONS = ['var(--type-family-display)', 'var(--type-family-mono)'];
 export const INITIAL_STATE: SplitScreenState = {
