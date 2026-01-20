@@ -15,9 +15,9 @@ export interface ExportProgress {
   totalFrames: number;
 }
 export const EXPORT_PRESETS: Record<string, ExportConfig> = {
-  tiktok: { width: 1080, height: 1920, fps: 30, videoBitrate: 8000000, audioBitrate: 128000, format: 'webm' },
-  youtube: { width: 1920, height: 1080, fps: 30, videoBitrate: 10000000, audioBitrate: 192000, format: 'webm' },
-  instagram: { width: 1080, height: 1080, fps: 30, videoBitrate: 8000000, audioBitrate: 128000, format: 'webm' },
+  tiktok: { width: 1080, height: 1920, fps: 30, videoBitrate: 20000000, audioBitrate: 192000, format: 'webm' },
+  youtube: { width: 1920, height: 1080, fps: 30, videoBitrate: 25000000, audioBitrate: 256000, format: 'webm' },
+  instagram: { width: 1080, height: 1080, fps: 30, videoBitrate: 20000000, audioBitrate: 192000, format: 'webm' },
 };
 export const DEFAULT_EXPORT_CONFIG: ExportConfig = EXPORT_PRESETS.tiktok;
 // Try different codecs in order of preference
@@ -147,14 +147,15 @@ export const drawSubtitleToCanvas = (
 };
 /**
  * Wait for canvas to be fully painted after rendering
+ * Balanced delay for smooth rendering without excessive wait
  */
 const waitForCanvasPaint = (): Promise<void> => {
   return new Promise((resolve) => {
     // Double RAF ensures layout and paint are complete
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        // Small additional delay to ensure GPU rendering is complete
-        setTimeout(resolve, 5);
+        // Reduced delay for faster rendering - 16ms is one frame at 60fps
+        setTimeout(resolve, 16);
       });
     });
   });
@@ -169,15 +170,19 @@ export const createVideoBlob = async (
   renderFrame: (currentTimeSeconds: number) => Promise<void> | void,
   audioDestination?: MediaStreamAudioDestinationNode | null
 ): Promise<Blob> => {
+  console.log('🎬 Starting video blob creation', { durationMs, config });
+
   if (!isWebMSupported()) {
     throw new Error('WebM format not supported in this browser');
   }
-  
+
   // Ensure FPS is valid and within reasonable bounds
   const fps = Math.max(1, Math.min(60, Math.round(config.fps)));
   const frameIntervalMs = 1000 / fps; // Exact time per frame in milliseconds
   const durationSeconds = durationMs / 1000;
   const totalFrames = Math.ceil(durationSeconds * fps);
+
+  console.log('📊 Video export params:', { fps, durationSeconds, totalFrames, frameIntervalMs });
   
   // Create canvas stream with explicit frame rate
   const stream = canvas.captureStream(fps);
@@ -300,12 +305,11 @@ export const createVideoBlob = async (
         return;
       }
       
-      // Render initial frame and wait for it to be painted
+      // Render initial frame
       const renderResult = renderFrame(0);
       if (renderResult instanceof Promise) {
         await renderResult;
       }
-      await waitForCanvasPaint();
       
       // Fixed frame loop with consistent intervals
       // Use frame-based timing to eliminate drift
@@ -314,47 +318,46 @@ export const createVideoBlob = async (
       const renderNextFrame = async () => {
         // Calculate exact time for this frame (frame-based, no drift)
         const currentTimeSeconds = (frameNumber * frameIntervalMs) / 1000;
-        
+
         if (currentTimeSeconds >= durationSeconds) {
           // Render final frame at exact duration
           const renderResult = renderFrame(durationSeconds);
           if (renderResult instanceof Promise) {
             await renderResult;
           }
-          await waitForCanvasPaint();
-          
+
           // Request final data before stopping
           if (mediaRecorder.state === 'recording') {
             mediaRecorder.requestData();
           }
-          
+
           // Small delay to ensure last frame is captured
           setTimeout(() => {
             if (mediaRecorder.state === 'recording') {
               mediaRecorder.stop();
             }
-          }, Math.max(50, frameIntervalMs));
-          
+          }, 100);
+
           cleanup();
           return;
         }
-        
+
         // Render frame at exact time
         const renderResult = renderFrame(currentTimeSeconds);
         if (renderResult instanceof Promise) {
           await renderResult;
         }
-        
-        // Wait for canvas to be fully painted before continuing
-        await waitForCanvasPaint();
-        
+
+        // CRITICAL: Wait for canvas paint before MediaRecorder captures
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
         frameNumber++;
-        
+
         // Update progress
         const progress = Math.min((currentTimeSeconds / durationSeconds) * 80, 80);
         const currentFrame = Math.min(frameNumber, totalFrames);
         onProgress({ phase: 'rendering', progress, currentFrame, totalFrames });
-        
+
         // Schedule next frame at exact interval (frame-based timing)
         timeoutId = window.setTimeout(renderNextFrame, frameIntervalMs);
       };

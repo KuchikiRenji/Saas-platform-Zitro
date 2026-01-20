@@ -128,7 +128,12 @@ export const recordCanvasVideo = async (options: RecordCanvasVideoOptions): Prom
   const combined = new MediaStream([...videoStream.getVideoTracks(), ...destination.stream.getAudioTracks()]);
 
   const mimeType = pickRecorderMimeType();
-  const recorder = new MediaRecorder(combined, mimeType ? { mimeType } : undefined);
+  // Increased bitrate for better quality (20 Mbps video, 192 kbps audio)
+  const recorder = new MediaRecorder(combined, mimeType ? {
+    mimeType,
+    videoBitsPerSecond: 20000000,
+    audioBitsPerSecond: 192000
+  } : undefined);
   const chunks: BlobPart[] = [];
 
   recorder.ondataavailable = (e) => {
@@ -266,7 +271,12 @@ export const recordCanvasVideoWithVideos = async (options: RecordCanvasVideoWith
   const combined = new MediaStream([...videoStream.getVideoTracks(), ...destination.stream.getAudioTracks()]);
 
   const mimeType = pickRecorderMimeType();
-  const recorder = new MediaRecorder(combined, mimeType ? { mimeType } : undefined);
+  // Increased bitrate for better quality (20 Mbps video, 192 kbps audio)
+  const recorder = new MediaRecorder(combined, mimeType ? {
+    mimeType,
+    videoBitsPerSecond: 20000000,
+    audioBitsPerSecond: 192000
+  } : undefined);
   const chunks: BlobPart[] = [];
 
   recorder.ondataavailable = (e) => {

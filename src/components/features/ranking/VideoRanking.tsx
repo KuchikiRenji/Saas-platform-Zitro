@@ -166,31 +166,20 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       alert('Please add at least one video before generating.');
       return;
     }
-    
-    // Check if we have any uploaded files (links can't be exported)
-    const hasUploadedFiles = exportVideos.some((v) => v.file);
-    if (!hasUploadedFiles) {
-      alert('Please upload video files (not links) to generate the video. Link videos cannot be exported directly.');
-      return;
-    }
-    
+
     if (!requireSubscription('Video Ranking')) {
       return;
     }
     
-    // Start loading screen immediately - show for 5 seconds minimum (frontend-only)
     setIsGenerating(true);
     setExportedBlob(null);
-    
-    // Track start time to ensure minimum 5 second display
+
     const startTime = Date.now();
-    const minDisplayTime = 5000; // 5 seconds
-    const targetProgress = 0.72; // 72% progress
-    
-    // Force a small delay to ensure React state update is visible
+    const minDisplayTime = 5000;
+    const targetProgress = 0.72;
+
     await new Promise(resolve => setTimeout(resolve, 50));
-    
-    // Animate progress to 72% over 5 seconds (frontend-only animation)
+
     let progressInterval: ReturnType<typeof setInterval> | null = setInterval(() => {
       setGenerationProgress((prev) => {
         if (prev >= targetProgress) {
@@ -706,58 +695,126 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         }
       }
 
-      // Create audio destination and connect background music if available
-      let audioDestination: MediaStreamAudioDestinationNode | null = null;
-      if (audioContext && backgroundMusicGain) {
-        audioDestination = audioContext.createMediaStreamDestination();
-        backgroundMusicGain.connect(audioDestination);
+      console.log('🎬 Using server-side FFmpeg for video export');
+
+      const videoSources: Array<{file?: Blob, link?: string}> = [];
+
+      for (const video of exportVideos) {
+        if (video.file) {
+          videoSources.push({ file: video.file });
+        } else if (video.link) {
+          videoSources.push({ link: video.link });
+        }
       }
 
-      const blob = await createVideoBlob(
-        canvas,
-        audioContext,
-        totalDurationMs,
-        exportConfig,
-        (_progress: ExportProgress) => {
-          // Update background music volume based on progress for fade in/out
-          if (backgroundMusicGain && config.backgroundMusic) {
-            const progress = _progress.progress / 100;
-            const currentTimeSeconds = (progress * totalDurationMs) / 1000;
-            const baseVolume = (config.backgroundMusic.volume || 50) / 100;
-            let currentVolume = baseVolume;
+      const hasLinks = videoSources.some(v => v.link);
 
-            // Fade in
-            if (config.backgroundMusic.fadeIn && currentTimeSeconds < 2) {
-              currentVolume = baseVolume * Math.min(currentTimeSeconds / 2, 1);
+      if (hasLinks) {
+        console.log('📥 Downloading link videos...');
+
+        for (let i = 0; i < videoSources.length; i++) {
+          if (videoSources[i].link) {
+            try {
+              const downloadResponse = await fetch('/api/download-video', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: videoSources[i].link })
+              });
+
+              if (!downloadResponse.ok) {
+                throw new Error(`Failed to download video from link: ${videoSources[i].link}`);
+              }
+
+              const downloadResult = await downloadResponse.json();
+              console.log(`✅ Downloaded video ${i + 1}:`, downloadResult.url);
+
+              const videoBlob = await fetch(downloadResult.url).then(r => r.blob());
+              videoSources[i] = { file: videoBlob };
+            } catch (error) {
+              console.error(`Failed to download video ${i + 1}:`, error);
+              throw new Error(`Failed to download video from link. Please ensure the link is valid.`);
             }
-
-            // Fade out
-            const totalDurationSeconds = totalDurationMs / 1000;
-            if (config.backgroundMusic.fadeOut && currentTimeSeconds > totalDurationSeconds - 2) {
-              const fadeOutStart = totalDurationSeconds - 2;
-              const fadeOutProgress = (currentTimeSeconds - fadeOutStart) / 2;
-              currentVolume = baseVolume * (1 - Math.min(fadeOutProgress, 1));
-            }
-
-            backgroundMusicGain.gain.value = Math.max(0, Math.min(1, currentVolume));
           }
-        },
-        renderFrame,
-        audioDestination
-      );
+        }
+      }
 
-      // Stop background music
+      const formData = new FormData();
+
+      for (const video of videoSources) {
+        if (video.file) {
+          formData.append('videos', video.file);
+        }
+      }
+
+      if (config.backgroundMusic?.file) {
+        formData.append('backgroundMusic', config.backgroundMusic.file);
+      }
+
+      const exportConfigData = {
+        clipDurations: exportVideos.map(v => v.clipDuration || VIDEO_DURATION_PER_CLIP_SECONDS),
+        trimStarts: exportVideos.map(v => v.trimStart || 0),
+        title: config.title,
+        titlePosition,
+        titleStyle: config.title ? {
+          fontFamily: textFormat.fontFamily,
+          fontSize: textFormat.fontSize,
+          color: textFormat.color,
+          strokeColor: config.titleStrokeColor,
+          strokeWidth: config.titleStroke,
+          bold: textFormat.bold,
+          italic: textFormat.italic,
+        } : undefined,
+        background: config.background,
+        videoHeight: config.videoHeight,
+        fps: exportConfig.fps,
+        quality: config.exportSettings.quality,
+        transitionSettings: config.transitionSettings,
+        backgroundMusic: config.backgroundMusic ? {
+          volume: config.backgroundMusic.volume,
+          fadeIn: config.backgroundMusic.fadeIn,
+          fadeOut: config.backgroundMusic.fadeOut,
+          ducking: config.backgroundMusic.ducking,
+          duckingAmount: config.backgroundMusic.duckingAmount,
+        } : undefined,
+        rankingGraphic: config.rankingGraphic,
+        overlays: config.overlays,
+        // Include full video metadata for captions
+        videos: exportVideos.map(v => ({
+          clipDuration: v.clipDuration || VIDEO_DURATION_PER_CLIP_SECONDS,
+          trimStart: v.trimStart || 0,
+          trimEnd: v.trimEnd,
+          caption: v.caption
+        }))
+      };
+
+      formData.append('config', JSON.stringify(exportConfigData));
+
+      console.log('📤 Uploading videos to server...');
+
+      const response = await fetch('/api/export-ranking-video', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Server-side export failed');
+      }
+
+      const result = await response.json();
+      console.log('✅ Processing complete:', result.url);
+
+      const videoResponse = await fetch(result.url);
+      const blob = await videoResponse.blob();
       if (backgroundMusicAudio) {
         backgroundMusicAudio.pause();
         backgroundMusicAudio.currentTime = 0;
       }
 
-      // Clean up blob URLs
       blobUrls.forEach((url) => {
         URL.revokeObjectURL(url);
       });
-      
-      // Clean up video elements
+
       loadedVideos.forEach((v) => {
         v.pause();
         v.src = '';
@@ -769,21 +826,19 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       }
 
       setExportedBlob(blob);
-      
-      // Ensure loading screen shows for at least 5 seconds
+
       const elapsedTime = Date.now() - startTime;
       const remainingTime = Math.max(0, minDisplayTime - elapsedTime);
       if (remainingTime > 0) {
         await new Promise(resolve => setTimeout(resolve, remainingTime));
       }
-      
-      // Clear progress interval if still running
+
+
       if (progressInterval) {
         clearInterval(progressInterval);
         progressInterval = null;
       }
-      
-      // Complete progress to 100% before hiding
+
       setGenerationProgress(1);
       await new Promise(resolve => setTimeout(resolve, 200));
       
@@ -791,22 +846,19 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       setIsGenerated(true);
     } catch (error) {
       console.error('Video export error:', error);
-      // Ensure loading screen shows for at least 5 seconds even on error
       const elapsedTime = Date.now() - startTime;
       const remainingTime = Math.max(0, minDisplayTime - elapsedTime);
       if (remainingTime > 0) {
         await new Promise(resolve => setTimeout(resolve, remainingTime));
       }
-      
-      // Clear progress interval if still running
+
       if (progressInterval) {
         clearInterval(progressInterval);
         progressInterval = null;
       }
-      
+
       setIsGenerating(false);
-      // Show error message to user
-      alert(`Export failed: ${error instanceof Error ? error.message : 'Unknown error. Please ensure all videos are uploaded as files (not links) and try again.'}`);
+      alert(`Export failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }, [videosWithSrc, config, textFormat, titlePosition]);
   const handleCreateNew = useCallback(() => {
@@ -818,7 +870,7 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
   }, []);
   const handleDownload = useCallback(() => {
     if (exportedBlob) {
-      downloadBlob(exportedBlob, generateFilename('ranking_video', 'webm'));
+      downloadBlob(exportedBlob, generateFilename('ranking_video', 'mp4'));
     }
   }, [exportedBlob]);
   return (
@@ -936,43 +988,40 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         </div>
       )}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        {/* On mobile: scrollable container with config + preview. On desktop: config panel only */}
+        {/* Video preview - at top on mobile, right sidebar on desktop */}
         <div 
-          className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden overscroll-contain custom-scrollbar momentum-scroll lg:min-w-0" 
+          className="w-full lg:w-[360px] border-b lg:border-b-0 lg:border-l border-white/5 overflow-hidden h-[240px] min-[375px]:h-[280px] sm:h-[400px] lg:h-full shrink-0 bg-surface-darkest flex-shrink-0 flex flex-col order-1 lg:order-2"
+        >
+          <RankingPreview
+            config={config}
+            textFormat={textFormat}
+            isPlaying={isPlaying}
+            currentTime={currentTime}
+            duration={duration}
+            onPlayPause={() => setIsPlaying(!isPlaying)}
+            onSeek={handleSeek}
+            onTitlePositionChange={handleTitlePositionChange}
+            titlePosition={titlePosition}
+          />
+        </div>
+        {/* Config panel - scrollable below preview on mobile, left side on desktop */}
+        <div 
+          className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar momentum-scroll min-h-0 lg:min-w-0 order-2 lg:order-1" 
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          {/* Config panel - scrollable on desktop, part of main scroll on mobile */}
-          <div className="flex-1 lg:overflow-y-auto lg:overscroll-contain lg:custom-scrollbar lg:momentum-scroll lg:min-h-0">
-            <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border">
-              <RankingConfigPanel
-                config={config}
-                textFormat={textFormat}
-                onConfigChange={handleConfigChange}
-                onTextFormatChange={handleTextFormatChange}
-                onTitleChange={handleTitleChange}
-                onVideoUpdate={handleVideoUpdate}
-                onVideoMoveUp={handleVideoMoveUp}
-                onVideoMoveDown={handleVideoMoveDown}
-                onVideoDelete={handleVideoDelete}
-                onAddVideo={handleAddVideo}
-                onGenerate={handleGenerate}
-              />
-            </div>
-          </div>
-          {/* Video preview - at bottom on mobile (inside scrollable), right sidebar on desktop */}
-          <div 
-            className="w-full lg:w-[360px] border-t lg:border-t-0 lg:border-l border-white/5 overflow-hidden h-[240px] min-[375px]:h-[280px] sm:h-[400px] lg:h-full shrink-0 bg-surface-darkest flex-shrink-0 flex flex-col"
-          >
-            <RankingPreview
+          <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border">
+            <RankingConfigPanel
               config={config}
               textFormat={textFormat}
-              isPlaying={isPlaying}
-              currentTime={currentTime}
-              duration={duration}
-              onPlayPause={() => setIsPlaying(!isPlaying)}
-              onSeek={handleSeek}
-              onTitlePositionChange={handleTitlePositionChange}
-              titlePosition={titlePosition}
+              onConfigChange={handleConfigChange}
+              onTextFormatChange={handleTextFormatChange}
+              onTitleChange={handleTitleChange}
+              onVideoUpdate={handleVideoUpdate}
+              onVideoMoveUp={handleVideoMoveUp}
+              onVideoMoveDown={handleVideoMoveDown}
+              onVideoDelete={handleVideoDelete}
+              onAddVideo={handleAddVideo}
+              onGenerate={handleGenerate}
             />
           </div>
         </div>
