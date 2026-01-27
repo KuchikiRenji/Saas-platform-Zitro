@@ -4,7 +4,6 @@ import { SubtitleDisplay } from './SubtitlePreview';
 import type { SplitVariant, SubtitleCustomPosition, SubtitleTemplate, SubtitlePosition } from './types';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { downloadBlob } from '../../../utils/videoExport';
-import { ffmpegEngine } from '../../../lib/ffmpegEngine';
 interface GeneratedViewProps {
   subtitlesEnabled: boolean;
   mainVideoUrl: string | null;
@@ -48,14 +47,11 @@ export const GeneratedView = ({
   const [exportStatus, setExportStatus] = useState<'idle' | 'recording' | 'encoding'>('idle');
   const [exportProgress, setExportProgress] = useState(0);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [ffmpegProgress, setFfmpegProgress] = useState(ffmpegEngine.getState().progress);
-
-  useEffect(() => ffmpegEngine.subscribe((s) => setFfmpegProgress(s.progress)), []);
+  const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
 
   const exportPercent = useMemo(() => {
-    if (exportStatus === 'encoding') return Math.max(0, Math.min(100, Math.round(ffmpegProgress)));
     return Math.max(0, Math.min(100, Math.round(exportProgress)));
-  }, [exportProgress, exportStatus, ffmpegProgress]);
+  }, [exportProgress]);
   useEffect(() => {
     const mainVideo = mainVideoRef.current;
     const bgVideo = bgVideoRef.current;
@@ -106,9 +102,14 @@ export const GeneratedView = ({
   }, [duration]);
   const handleDownload = async () => {
     setIsDownloading(true);
+    console.log('🔍 Download button clicked');
+    console.log('generatedVideoUrl:', generatedVideoUrl);
+    console.log('mainVideoUrl:', mainVideoUrl);
+
     const link = document.createElement('a');
-    link.href = mainVideoUrl || '';
+    link.href = generatedVideoUrl || mainVideoUrl || '';
     link.download = 'split-screen-video.mp4';
+    console.log('Downloading from:', link.href);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -131,51 +132,79 @@ export const GeneratedView = ({
     const ratio = Math.max(0.1, Math.min(0.9, splitRatio));
 
     try {
-      // Fetch video blobs for FFmpeg processing
-      await ffmpegEngine.load();
-      
+      console.log('🎬 Using server-side FFmpeg for split-screen export');
+
       const mainVideoBlob = await fetch(mainVideoUrl).then(r => r.blob());
       const bgVideoBlob = await fetch(backgroundVideoSrc).then(r => r.blob());
 
-      const result = await ffmpegEngine.exportSplitScreen(
-        mainVideoBlob,
-        bgVideoBlob,
-        {
-          splitVariant,
-          splitRatio: ratio,
-          subtitles: subtitlesEnabled && template.id !== 'none' ? {
-            enabled: true,
-            scriptText,
-            template: {
-              fontFamily: template.fontFamily,
-              color: template.color,
-              strokeColor: template.strokeColor,
-              strokeWidth: template.strokeWidth,
-              bgColor: template.bgColor,
-              style: template.style,
-              weight: template.weight,
-              transform: template.transform,
-            },
-            position: subtitlePosition,
-            customPosition: subtitlePosition === 'custom' ? subtitleCustomPosition : undefined,
-            size: subtitleSize,
-          } : undefined,
-          mainVolume: isMuted ? 0 : mainVolume,
-          backgroundVolume: isMuted ? 0 : backgroundVolume,
-          durationSeconds,
-          fps,
-        },
-        (progress) => setExportProgress(progress)
-      );
+      const formData = new FormData();
+      formData.append('mainVideo', mainVideoBlob, 'main.mp4');
+      formData.append('backgroundVideo', bgVideoBlob, 'background.mp4');
 
-      if (result) {
-        downloadBlob(result, `split-screen_${Date.now()}.mp4`);
-        setExportStatus('idle');
-        setExportProgress(0);
-      } else {
-        throw new Error('Export failed');
+      const exportConfigData = {
+        splitVariant,
+        splitRatio: ratio,
+        subtitles: subtitlesEnabled && template.id !== 'none' ? {
+          enabled: true,
+          scriptText,
+          template: {
+            fontFamily: template.fontFamily,
+            color: template.color,
+            strokeColor: template.strokeColor,
+            strokeWidth: template.strokeWidth,
+            bgColor: template.bgColor,
+            style: template.style,
+            weight: template.weight,
+            transform: template.transform,
+          },
+          position: subtitlePosition,
+          customPosition: subtitlePosition === 'custom' ? subtitleCustomPosition : undefined,
+          size: subtitleSize,
+        } : undefined,
+        mainVolume: isMuted ? 0 : mainVolume,
+        backgroundVolume: isMuted ? 0 : backgroundVolume,
+        durationSeconds,
+        fps,
+      };
+
+      formData.append('config', JSON.stringify(exportConfigData));
+
+      console.log('📤 Uploading videos to server for processing...');
+      console.log('📋 Export config being sent:', JSON.stringify(exportConfigData, null, 2));
+
+      const response = await fetch('/api/export-split-screen-video', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Export failed');
       }
+
+      const result = await response.json();
+
+      console.log('📥 Downloading processed video...');
+      console.log('Result from server:', result);
+
+      const videoResponse = await fetch(result.url);
+      const exportedBlob = await videoResponse.blob();
+
+      console.log('📦 Creating blob URL for generated video...');
+      const blobUrl = URL.createObjectURL(exportedBlob);
+      console.log('🎥 Generated video blob URL:', blobUrl);
+
+      setGeneratedVideoUrl(blobUrl);
+      console.log('✅ setGeneratedVideoUrl called with:', blobUrl);
+
+      downloadBlob(exportedBlob, `split-screen_${Date.now()}.mp4`);
+
+      setExportStatus('idle');
+      setExportProgress(100);
+
+      console.log('✅ Split-screen export completed successfully');
     } catch (e) {
+      console.error('❌ Split-screen export error:', e);
       setExportStatus('idle');
       setExportProgress(0);
       setExportError(e instanceof Error ? e.message : t('splitscreen.exportFailed'));
@@ -237,73 +266,89 @@ export const GeneratedView = ({
       <p className="text-zinc-400 mb-6 sm:mb-8 text-sm sm:text-base">{t('splitscreen.videoReady')}</p>
       <div className="flex flex-col sm:flex-row gap-6 sm:gap-8 items-center sm:items-start w-full max-w-xl sm:max-w-none justify-center">
         <div className="w-full max-w-[280px] aspect-[9/16] bg-black rounded-xl overflow-hidden relative shadow-2xl border border-zinc-800">
-          <div className={`absolute inset-0 ${isVertical ? 'flex flex-row' : 'flex flex-col'}`}>
-            <div 
-              className="overflow-hidden bg-zinc-900"
-              style={isVertical ? { width: `${splitPercent}%` } : { height: `${splitPercent}%` }}
-            >
-              {mainVideoUrl ? (
-                <video
-                  ref={mainVideoRef}
-                  src={mainVideoUrl}
-                  className="w-full h-full object-cover"
-                  loop
-                  muted={isMuted}
-                  autoPlay
-                  playsInline
-                  onTimeUpdate={handleTimeUpdate}
-                  onLoadedMetadata={handleLoadedMetadata}
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-zinc-500 text-sm">
-                  {t('splitscreen.noVideo')}
-                </div>
-              )}
+          {generatedVideoUrl ? (
+            <video
+              ref={mainVideoRef}
+              src={generatedVideoUrl}
+              className="w-full h-full object-cover"
+              loop
+              muted={isMuted}
+              autoPlay
+              playsInline
+              onTimeUpdate={handleTimeUpdate}
+              onLoadedMetadata={handleLoadedMetadata}
+            />
+          ) : (
+            <div className={`absolute inset-0 ${isVertical ? 'flex flex-row' : 'flex flex-col'}`}>
+              <div
+                className="overflow-hidden bg-zinc-900"
+                style={isVertical ? { width: `${splitPercent}%` } : { height: `${splitPercent}%` }}
+              >
+                {mainVideoUrl ? (
+                  <video
+                    ref={mainVideoRef}
+                    src={mainVideoUrl}
+                    className="w-full h-full object-cover"
+                    loop
+                    muted={isMuted}
+                    autoPlay
+                    playsInline
+                    onTimeUpdate={handleTimeUpdate}
+                    onLoadedMetadata={handleLoadedMetadata}
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-zinc-500 text-sm">
+                    {t('splitscreen.noVideo')}
+                  </div>
+                )}
+              </div>
+              <div
+                className="overflow-hidden bg-zinc-950"
+                style={isVertical ? { width: `${100 - splitPercent}%` } : { height: `${100 - splitPercent}%` }}
+              >
+                {backgroundVideoSrc ? (
+                  <video
+                    ref={bgVideoRef}
+                    src={backgroundVideoSrc}
+                    className="w-full h-full object-cover"
+                    loop
+                    muted
+                    autoPlay
+                    playsInline
+                    poster={backgroundPoster || undefined}
+                    crossOrigin={(backgroundVideoSrc.startsWith('http://') || backgroundVideoSrc.startsWith('https://')) ? "anonymous" : undefined}
+                    preload="none"
+                    onError={(e) => {
+                      // Only log error if video was actually trying to load
+                      if (e.currentTarget.readyState > 0) {
+                        console.warn('Background video failed to load:', backgroundVideoSrc);
+                      }
+                      if (bgVideoRef.current) {
+                        bgVideoRef.current.style.display = 'none';
+                      }
+                    }}
+                  />
+                ) : backgroundPoster ? (
+                  <img
+                    src={backgroundPoster}
+                    alt="Background"
+                    className="w-full h-full object-cover opacity-90"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-zinc-800" />
+                )}
+              </div>
             </div>
-            <div 
-              className="overflow-hidden bg-zinc-950"
-              style={isVertical ? { width: `${100 - splitPercent}%` } : { height: `${100 - splitPercent}%` }}
-            >
-              {backgroundVideoSrc ? (
-                <video
-                  ref={bgVideoRef}
-                  src={backgroundVideoSrc}
-                  className="w-full h-full object-cover"
-                  loop
-                  muted
-                  autoPlay
-                  playsInline
-                  poster={backgroundPoster || undefined}
-                  crossOrigin={(backgroundVideoSrc.startsWith('http://') || backgroundVideoSrc.startsWith('https://')) ? "anonymous" : undefined}
-                  preload="none"
-                  onError={(e) => {
-                    // Only log error if video was actually trying to load
-                    if (e.currentTarget.readyState > 0) {
-                      console.warn('Background video failed to load:', backgroundVideoSrc);
-                    }
-                    if (bgVideoRef.current) {
-                      bgVideoRef.current.style.display = 'none';
-                    }
-                  }}
-                />
-              ) : backgroundPoster ? (
-                <img
-                  src={backgroundPoster}
-                  alt="Background"
-                  className="w-full h-full object-cover opacity-90"
-                  loading="lazy"
-                  decoding="async"
-                />
-              ) : (
-                <div className="w-full h-full bg-zinc-800" />
-              )}
-            </div>
-          </div>
-          <div 
-            className={`absolute z-20 ${isVertical ? 'inset-y-0 w-0.5' : 'inset-x-0 h-0.5'} bg-white/20`}
-            style={isVertical ? { left: `${splitPercent}%` } : { top: `${splitPercent}%` }}
-          />
-          {subtitlesEnabled && template.id !== 'none' && subtitleSnippet && (
+          )}
+          {!generatedVideoUrl && (
+            <div
+              className={`absolute z-20 ${isVertical ? 'inset-y-0 w-0.5' : 'inset-x-0 h-0.5'} bg-white/20`}
+              style={isVertical ? { left: `${splitPercent}%` } : { top: `${splitPercent}%` }}
+            />
+          )}
+          {!generatedVideoUrl && subtitlesEnabled && template.id !== 'none' && subtitleSnippet && (
             <SubtitleDisplay
               template={template}
               position={subtitlePosition}

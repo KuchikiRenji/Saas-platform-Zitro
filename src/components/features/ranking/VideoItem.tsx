@@ -44,8 +44,9 @@ export const VideoItem = ({
   const [isDragging, setIsDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
+  const [isDownloading, setIsDownloading] = useState(false);
 
-  const handleLinkChange = async (link: string) => {
+  const handleLinkChange = (link: string) => {
     setValidationError(null);
 
     if (link.trim() === '') {
@@ -65,6 +66,7 @@ export const VideoItem = ({
   const handleFileSelect = async (file: File) => {
     setValidationError(null);
     setValidationWarnings([]);
+    setIsDownloading(false);
 
     const validation = await validateVideoFile(file);
 
@@ -87,6 +89,61 @@ export const VideoItem = ({
       trimStart: 0,
       trimEnd: validation.metadata?.duration,
     });
+  };
+
+  const handleProcessLink = async () => {
+    if (!video.link || !video.link.trim()) return;
+
+    // Re-validate before sending to backend
+    const validation = validateVideoURL(video.link);
+    if (!validation.valid) {
+      setValidationError(validation.error || 'Invalid URL');
+      return;
+    }
+
+    try {
+      setIsDownloading(true);
+      setValidationError(null);
+
+      const response = await fetch('/api/download-video', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ url: video.link }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'Failed to download video');
+      }
+
+      const data: { url?: string } = await response.json();
+      if (!data.url) {
+        throw new Error('Download did not return a video URL');
+      }
+
+      // Fetch the MP4 from the backend and convert it into a File so the
+      // rest of the app can treat it like a normal uploaded file.
+      const fileResponse = await fetch(data.url);
+      if (!fileResponse.ok) {
+        throw new Error('Failed to load downloaded video');
+      }
+
+      const blob = await fileResponse.blob();
+      const fileName = 'video_from_link.mp4';
+      const mp4File = new File([blob], fileName, { type: 'video/mp4' });
+
+      await handleFileSelect(mp4File);
+    } catch (error) {
+      console.error('Error processing video link:', error);
+      setIsDownloading(false);
+      setValidationError(
+        error instanceof Error
+          ? error.message
+          : 'Failed to process video link. Please try again or upload the file manually.'
+      );
+    }
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -177,8 +234,8 @@ export const VideoItem = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              if (video.link && video.link.trim()) {
-                handleLinkChange(video.link);
+              if (!isDownloading) {
+                handleProcessLink();
               }
             }
           }}
@@ -190,32 +247,26 @@ export const VideoItem = ({
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (video.link && video.link.trim()) {
-              handleLinkChange(video.link);
+            if (!isDownloading) {
+              handleProcessLink();
             }
           }}
-          className="px-3 py-2 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 rounded-lg transition-colors cursor-pointer"
+          className="px-3 py-2 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          disabled={isDownloading || !video.link || !video.link.trim()}
           aria-label="Process video link"
         >
           <ArrowRight size={16} className="text-white" />
         </button>
       </div>
-      
-      {video.link && !validationError && (
-        <div className="mt-3 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg">
-          <div className="flex items-start gap-2">
-            <div className="w-5 h-5 rounded-full bg-blue-500/20 flex items-center justify-center flex-shrink-0 mt-0.5">
-              <span className="text-blue-400 text-xs">✓</span>
-            </div>
-            <div className="flex-1">
-              <p className="text-blue-300 text-xs font-medium mb-1">Link accepted</p>
-              <p className="text-blue-400/80 text-xs">
-                Note: For video export, please download the video and upload it as a file. Direct links from TikTok, Instagram, and YouTube cannot be used directly due to platform restrictions.
-              </p>
-              <div className="mt-2 text-xs text-blue-300/60 break-all">
-                {video.link}
-              </div>
-            </div>
+
+      {video.link && !validationError && isDownloading && (
+        <div className="mt-3 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg flex items-center gap-2 text-xs text-blue-300">
+          <div className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
+          <div className="flex-1">
+            <p className="font-medium mb-0.5">Downloading and converting video...</p>
+            <p className="text-blue-300/80 break-all">
+              This may take a moment. Your video preview will appear automatically once ready.
+            </p>
           </div>
         </div>
       )}
