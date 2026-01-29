@@ -11,8 +11,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "postinstall": "node scripts/postinstall.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "postinstall": "node scripts/postinstall.js"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.12.6",
