@@ -12,6 +12,9 @@ WORKDIR /app
 # Copy package files (package*.json so lock file is used if present in repo)
 COPY package*.json ./
 
+# Copy postinstall script so "npm install" can run it (copies FFmpeg core to public/)
+COPY scripts/postinstall.js ./scripts/
+
 # Install dependencies (npm ci if lock exists, else npm install)
 RUN npm ci || npm install
 
