@@ -7,6 +7,9 @@ WORKDIR /app
 # Copy package files
 COPY package.json package-lock.json ./
 
+# Copy scripts folder so postinstall can run
+COPY scripts ./scripts
+
 # Install dependencies (clean install)
 RUN npm ci
 
@@ -21,4 +24,3 @@ EXPOSE 3000
 
 # Start the application
 CMD ["npm", "start"]
-
