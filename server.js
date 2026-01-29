@@ -7,6 +7,7 @@ import { platform } from 'node:os';
 import multer from 'multer';
 import { processRankingVideo } from './server/ffmpeg/rankingProcessor.js';
 import { processSplitScreenVideo } from './server/ffmpeg/splitScreenProcessor.js';
+import { downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -217,7 +218,8 @@ app.get('/health', (_req, res) => {
 // Serve downloaded videos
 app.use('/downloads', express.static(downloadsDir));
 
-// Minimal API endpoint to download/convert a remote video to MP4 using yt-dlp
+// Download remote video to MP4. If APIFY_TOKEN set and URL is YouTube → Apify public Actor (no local yt-dlp).
+// Else → local yt-dlp (TikTok/Instagram or when no token). USE_VIDEO_DOWNLOAD_ACTOR: 1 | bytepulse | boztek | epctex | mraxes | frederikhbb.
 app.post('/api/download-video', async (req, res) => {
   try {
     const { url } = req.body || {};
@@ -226,11 +228,9 @@ app.post('/api/download-video', async (req, res) => {
       return res.status(400).json({ error: 'Missing or invalid URL' });
     }
 
-    // Basic safety: only allow common social platforms we expect
     const allowedHosts = ['tiktok.com', 'instagram.com', 'youtube.com', 'youtu.be'];
     const lowerUrl = url.toLowerCase();
     const isAllowed = allowedHosts.some((host) => lowerUrl.includes(host));
-
     if (!isAllowed) {
       return res.status(400).json({ error: 'Unsupported video host' });
     }
@@ -239,76 +239,102 @@ app.post('/api/download-video', async (req, res) => {
       .toString('base64')
       .replace(/[^a-z0-9]/gi, '')
       .slice(0, 16);
+
+    const apifyToken = process.env.APIFY_TOKEN?.trim();
+    const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
+
+    if (apifyToken && isYouTube) {
+      const actorChoice = process.env.USE_VIDEO_DOWNLOAD_ACTOR?.trim() || '1';
+      console.log('📥 Downloading via Apify Actor (USE_VIDEO_DOWNLOAD_ACTOR=%s):', actorChoice, url);
+      try {
+        const { fileName } = await downloadViaApifyVideoActor(url, safeId, downloadsDir, apifyToken, actorChoice);
+        return res.status(200).json({ url: `/downloads/${fileName}` });
+      } catch (err) {
+        console.error('Apify video download error:', err);
+        console.log('Falling back to local yt-dlp...');
+      }
+    }
+
+    // Local yt-dlp: not installed on Railway/cloud by default (it's a system binary, not npm).
+    const ytDlpPaths = ['/usr/bin/yt-dlp', '/usr/local/bin/yt-dlp'];
+    const ytDlpAvailable = ytDlpPaths.some((p) => existsSync(p));
+    if (process.env.NODE_ENV === 'production' && !ytDlpAvailable) {
+      const hint = isYouTube
+        ? ' For YouTube, set APIFY_TOKEN in your deployment (e.g. Railway variables).'
+        : ' TikTok/Instagram direct download is not available in this deployment (yt-dlp is not installed).';
+      return res.status(503).json({
+        error: 'Video download is not available in this environment.' + hint,
+        code: 'YT_DLP_NOT_INSTALLED',
+      });
+    }
+
     const outputTemplate = join(downloadsDir, `${safeId}.%(ext)s`);
-
-    // Use yt-dlp to download highest quality video+audio and convert/merge to MP4.
-    // Assumes yt-dlp is available on PATH.
-    const ytDlpArgs = [
-      '-f',
-      'bv*+ba/b', // best video + best audio, fallback to best
-      '--merge-output-format',
-      'mp4',
-      '-o',
-      outputTemplate,
-      url,
-    ];
-
-    const child = spawn('yt-dlp', ytDlpArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
-
-    let stderr = '';
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString();
-    });
-
-    child.on('error', (err) => {
-      console.error('yt-dlp spawn error:', err);
-      const error = /** @type {any} */ (err);
-      if (error && error.code === 'ENOENT') {
-        return res
-          .status(500)
-          .json({ error: 'yt-dlp is not installed or not found in PATH on the server.' });
+    let ytDlpPath = 'yt-dlp';
+    for (const p of ytDlpPaths) {
+      if (existsSync(p)) {
+        ytDlpPath = p;
+        break;
       }
-      return res.status(500).json({ error: 'Failed to start video download' });
-    });
+    }
 
-    child.on('close', (code) => {
-      if (code !== 0) {
-        console.error('yt-dlp exited with code', code, stderr);
-        return res.status(500).json({ error: 'Video download failed' });
-      }
+    const runYtDlp = (format) =>
+      new Promise((resolve, reject) => {
+        const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
+        const child = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        let stderr = '';
+        child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+        child.on('error', reject);
+        child.on('close', (code) => resolve({ code: code ?? -1, stderr }));
+      });
 
-      // Find the generated MP4 file (yt-dlp may choose the exact extension)
-      let finalFileName = null;
+    const findOutputFile = () => {
       try {
         const files = readdirSync(downloadsDir);
         const prefix = `${safeId}.`;
-        const candidates = files.filter((name) => name.startsWith(prefix) && name.toLowerCase().endsWith('.mp4'));
-        if (candidates.length > 0) {
-          finalFileName = candidates[0];
-        }
+        const candidates = files.filter(
+          (name) => name.startsWith(prefix) && name.toLowerCase().endsWith('.mp4')
+        );
+        return candidates.length > 0 ? candidates[0] : null;
       } catch (e) {
         console.error('Error reading downloads directory:', e);
+        return null;
       }
+    };
 
-      if (!finalFileName) {
-        console.error('yt-dlp finished but MP4 file not found for id:', safeId);
-        console.error('yt-dlp stderr output:', stderr || '(no stderr output)');
-        try {
-          const files = readdirSync(downloadsDir);
-          console.error('Files in downloads directory:', files.filter(f => f.includes(safeId)));
-        } catch (e) {
-          console.error('Could not list downloads directory');
-        }
-        console.error('💡 HINT: This usually means FFmpeg is not in PATH. yt-dlp needs FFmpeg to merge video+audio streams.');
+    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', url);
+
+    let firstResult;
+    try {
+      firstResult = await runYtDlp('bv*+ba/b');
+    } catch (err) {
+      console.error('yt-dlp spawn error:', err);
+      const error = /** @type {any} */ (err);
+      if (error?.code === 'ENOENT') {
+        return res.status(500).json({ error: 'yt-dlp is not installed or not found in PATH on the server.' });
+      }
+      return res.status(500).json({ error: 'Failed to start video download' });
+    }
+
+    if (firstResult.code !== 0) {
+      console.warn('❌ First attempt failed, trying fallback best[height<=1080]...', firstResult.stderr?.slice(0, 200));
+      const secondResult = await runYtDlp('best[height<=1080]');
+      if (secondResult.code !== 0) {
         return res.status(500).json({
-          error: 'Video file not created. Make sure FFmpeg is installed and in your PATH. See WINDOWS_SETUP.md for details.'
+          error: 'Video download failed',
+          details: firstResult.stderr || 'No error output from yt-dlp',
         });
       }
+    }
 
-      // Return a local URL that the frontend can fetch
-      const fileUrl = `/downloads/${finalFileName}`;
-      return res.status(200).json({ url: fileUrl });
-    });
+    const finalFileName = findOutputFile();
+    if (!finalFileName) {
+      console.error('yt-dlp finished but MP4 not found for id:', safeId);
+      return res.status(500).json({
+        error: 'Video file not created. Make sure FFmpeg is installed and in your PATH. See WINDOWS_SETUP.md for details.',
+      });
+    }
+
+    return res.status(200).json({ url: `/downloads/${finalFileName}` });
   } catch (error) {
     console.error('Download endpoint error:', error);
     return res.status(500).json({ error: 'Unexpected server error' });
