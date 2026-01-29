@@ -41,6 +41,10 @@ export default defineConfig(({ mode }) => {
 
   const enableCoopHeaders = true;
 
+  // Apify token: from .env (loadEnv) or process.env (shell). Used for YouTube download in dev.
+  const apifyTokenAtStartup = (env.APIFY_TOKEN || process.env.APIFY_TOKEN)?.trim();
+  console.log('📥 Video download (dev):', apifyTokenAtStartup ? 'Apify enabled for YouTube' : 'Apify disabled (no APIFY_TOKEN) – using local yt-dlp');
+
   const downloadsDir = resolve(currentDir, './downloads');
 
   // Ensure downloads directory exists for dev server
@@ -99,88 +103,95 @@ export default defineConfig(({ mode }) => {
                   .toString('base64')
                   .replace(/[^a-z0-9]/gi, '')
                   .slice(0, 16);
-                const outputTemplate = join(downloadsDir, `${safeId}.%(ext)s`);
 
-                const ytDlpArgs = [
-                  '-f',
-                  'bv*+ba/b',
-                  '--merge-output-format',
-                  'mp4',
-                  '-o',
-                  outputTemplate,
-                  url,
-                ];
+                const apifyToken = (env.APIFY_TOKEN || process.env.APIFY_TOKEN)?.trim();
+                const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
 
-                const child = spawn('yt-dlp', ytDlpArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
-
-                let stderr = '';
-                child.stderr.on('data', (chunk) => {
-                  stderr += chunk.toString();
-                });
-
-                child.on('error', (err) => {
-                  console.error('yt-dlp spawn error (dev):', err);
-                  const error: any = err;
-                  res.statusCode = 500;
-                  res.setHeader('Content-Type', 'application/json');
-                  if (error && error.code === 'ENOENT') {
-                    res.end(
-                      JSON.stringify({
-                        error: 'yt-dlp is not installed or not found in PATH on this machine.',
-                      }),
-                    );
-                  } else {
-                    res.end(JSON.stringify({ error: 'Failed to start video download' }));
-                  }
-                });
-
-                child.on('close', (code) => {
-                  if (code !== 0) {
-                    console.error('yt-dlp exited with code (dev)', code, stderr);
-                    res.statusCode = 500;
-                    res.setHeader('Content-Type', 'application/json');
-                    res.end(JSON.stringify({ error: 'Video download failed' }));
-                    return;
-                  }
-
-                  // Find the generated MP4 file (yt-dlp may choose the exact extension)
-                  let finalFileName: string | null = null;
-                  try {
-                    const files = readdirSync(downloadsDir);
-                    const prefix = `${safeId}.`;
-                    const candidates = files.filter(
-                      (name) => name.startsWith(prefix) && name.toLowerCase().endsWith('.mp4'),
-                    );
-                    if (candidates.length > 0) {
-                      finalFileName = candidates[0];
+                const runLocalYtDlp = (): Promise<{ fileName: string }> => {
+                  const outputTemplate = join(downloadsDir, `${safeId}.%(ext)s`);
+                  const ytDlpPaths = ['/usr/bin/yt-dlp', '/usr/local/bin/yt-dlp'];
+                  let ytDlpPath = 'yt-dlp';
+                  for (const p of ytDlpPaths) {
+                    if (existsSync(p)) {
+                      ytDlpPath = p;
+                      break;
                     }
-                  } catch (e) {
-                    console.error('Error reading downloads directory (dev):', e);
                   }
-
-                  if (!finalFileName) {
-                    console.error('yt-dlp finished but MP4 file not found for id (dev):', safeId);
-                    console.error('yt-dlp stderr output:', stderr || '(no stderr output)');
+                  const runOne = (format: string) =>
+                    new Promise<{ code: number; stderr: string }>((resolve, reject) => {
+                      const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
+                      const proc = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+                      let stderr = '';
+                      proc.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+                      proc.on('error', reject);
+                      proc.on('close', (code) => resolve({ code: code ?? -1, stderr }));
+                    });
+                  const findFile = () => {
                     try {
                       const files = readdirSync(downloadsDir);
-                      console.error('Files in downloads directory:', files.filter(f => f.includes(safeId)));
-                    } catch (e) {
-                      console.error('Could not list downloads directory');
+                      const prefix = `${safeId}.`;
+                      const candidates = files.filter(
+                        (name) => name.startsWith(prefix) && name.toLowerCase().endsWith('.mp4'),
+                      );
+                      return candidates.length > 0 ? candidates[0] : null;
+                    } catch {
+                      return null;
                     }
-                    console.error('💡 HINT: This usually means FFmpeg is not in PATH. yt-dlp needs FFmpeg to merge video+audio streams.');
-                    res.statusCode = 500;
-                    res.setHeader('Content-Type', 'application/json');
-                    res.end(JSON.stringify({
-                      error: 'Video file not created. Make sure FFmpeg is installed and in your PATH. See WINDOWS_SETUP.md for details.'
-                    }));
-                    return;
+                  };
+                  return runOne('bv*+ba/b').then((first) => {
+                    if (first.code !== 0) {
+                      return runOne('best[height<=1080]').then((second) => {
+                        if (second.code !== 0) throw new Error(first.stderr || second.stderr || 'yt-dlp failed');
+                        const fileName = findFile();
+                        if (!fileName) throw new Error('yt-dlp did not produce MP4');
+                        return { fileName };
+                      });
+                    }
+                    const fileName = findFile();
+                    if (!fileName) throw new Error('yt-dlp did not produce MP4');
+                    return { fileName };
+                  });
+                };
+
+                (async () => {
+                  if (apifyToken && isYouTube) {
+                    try {
+                      const actorChoice = (env.USE_VIDEO_DOWNLOAD_ACTOR || process.env.USE_VIDEO_DOWNLOAD_ACTOR)?.trim() || '1';
+                      const { downloadViaApifyVideoActor } = await import('./server/apifyVideoDownload.js');
+                      const { fileName } = await downloadViaApifyVideoActor(url, safeId, downloadsDir, apifyToken, actorChoice);
+                      if (!res.headersSent) {
+                        res.statusCode = 200;
+                        res.setHeader('Content-Type', 'application/json');
+                        res.end(JSON.stringify({ url: `/downloads/${fileName}` }));
+                      }
+                      return;
+                    } catch (e) {
+                      console.error('Apify video download error (dev):', e);
+                      console.log('Falling back to local yt-dlp...');
+                    }
+                  } else if (isYouTube) {
+                    console.log('⚠️ Using local yt-dlp for YouTube (APIFY_TOKEN not set). Add APIFY_TOKEN to .env and restart.');
                   }
 
-                  const fileUrl = `/downloads/${finalFileName}`;
-                  res.statusCode = 200;
-                  res.setHeader('Content-Type', 'application/json');
-                  res.end(JSON.stringify({ url: fileUrl }));
-                });
+                  try {
+                    const { fileName } = await runLocalYtDlp();
+                    if (!res.headersSent) {
+                      res.statusCode = 200;
+                      res.setHeader('Content-Type', 'application/json');
+                      res.end(JSON.stringify({ url: `/downloads/${fileName}` }));
+                    }
+                  } catch (e) {
+                    console.error('yt-dlp error (dev):', e);
+                    if (!res.headersSent) {
+                      res.statusCode = 500;
+                      res.setHeader('Content-Type', 'application/json');
+                      res.end(JSON.stringify({
+                        error: 'Video download failed',
+                        details: e instanceof Error ? e.message : String(e),
+                      }));
+                    }
+                  }
+                })();
               } catch (error) {
                 console.error('Download endpoint error (dev):', error);
                 res.statusCode = 500;
