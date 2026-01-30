@@ -1,6 +1,8 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { GeneratedClip } from './clipHelpers';
+
 export type TabType = 'upload' | 'clips';
+
 export interface AutoClippingState {
   activeTab: TabType;
   videoLink: string;
@@ -20,6 +22,7 @@ export interface AutoClippingState {
   isExtracting: boolean;
   extractionProgress: number;
 }
+
 const INITIAL_STATE: AutoClippingState = {
   activeTab: 'upload',
   videoLink: '',
@@ -39,32 +42,58 @@ const INITIAL_STATE: AutoClippingState = {
   isExtracting: false,
   extractionProgress: 0,
 };
+
 export const useAutoClippingState = () => {
   const [state, setState] = useState<AutoClippingState>(INITIAL_STATE);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
+  
+  // Track the current blob URL to clean up properly
+  const blobUrlRef = useRef<string | null>(null);
+
+  // Cleanup blob URL on unmount
   useEffect(() => {
     return () => {
-      if (state.uploadedVideoUrl) {
-        URL.revokeObjectURL(state.uploadedVideoUrl);
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
       }
     };
-  }, [state.uploadedVideoUrl]);
+  }, []);
+
+  // Create blob URL when file changes - use functional update to avoid stale closures
   useEffect(() => {
     if (state.uploadedFile) {
-      if (state.uploadedVideoUrl) {
-        URL.revokeObjectURL(state.uploadedVideoUrl);
+      // Revoke old URL before creating new one
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+      }
+      
+      const newUrl = URL.createObjectURL(state.uploadedFile);
+      blobUrlRef.current = newUrl;
+      
+      setState(prev => ({
+        ...prev,
+        uploadedVideoUrl: newUrl,
+      }));
+    } else {
+      // File was cleared, revoke URL
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
       }
       setState(prev => ({
         ...prev,
-        uploadedVideoUrl: URL.createObjectURL(state.uploadedFile),
+        uploadedVideoUrl: null,
       }));
     }
   }, [state.uploadedFile]);
-  const updateState = (updates: Partial<AutoClippingState>) => {
+
+  const updateState = useCallback((updates: Partial<AutoClippingState>) => {
     setState(prev => ({ ...prev, ...updates }));
-  };
+  }, []);
+
   return {
     state,
     setState,
