@@ -253,21 +253,15 @@ app.post('/api/download-video', async (req, res) => {
       });
     }
 
-    // When APIFY_TOKEN is set, use Apify only for YouTube (no yt-dlp fallback).
     if (apifyToken && isYouTube) {
       const actorChoice = process.env.USE_VIDEO_DOWNLOAD_ACTOR?.trim() || '1';
-      console.log('📥 Downloading YouTube via Apify Actor (USE_VIDEO_DOWNLOAD_ACTOR=%s):', actorChoice, url);
+      console.log('📥 Downloading via Apify Actor (USE_VIDEO_DOWNLOAD_ACTOR=%s):', actorChoice, url);
       try {
         const { fileName } = await downloadViaApifyVideoActor(url, safeId, downloadsDir, apifyToken, actorChoice);
         return res.status(200).json({ url: `/downloads/${fileName}` });
       } catch (err) {
-        console.error('Apify YouTube download error:', err);
-        const msg = err?.message || String(err);
-        return res.status(502).json({
-          error: 'YouTube download via Apify failed. ' + msg,
-          details: msg,
-          code: 'APIFY_YOUTUBE_FAILED',
-        });
+        console.error('Apify video download error:', err);
+        console.log('Falling back to local yt-dlp...');
       }
     }
 

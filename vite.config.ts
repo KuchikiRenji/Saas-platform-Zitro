@@ -175,7 +175,6 @@ export default defineConfig(({ mode }) => {
                 };
 
                 (async () => {
-                  // When APIFY_TOKEN is set, use Apify only for YouTube (no yt-dlp fallback).
                   if (apifyToken && isYouTube) {
                     try {
                       const actorChoice = (env.USE_VIDEO_DOWNLOAD_ACTOR || process.env.USE_VIDEO_DOWNLOAD_ACTOR)?.trim() || '1';
@@ -188,18 +187,8 @@ export default defineConfig(({ mode }) => {
                       }
                       return;
                     } catch (e) {
-                      console.error('Apify YouTube download error (dev):', e);
-                      if (!res.headersSent) {
-                        const msg = e instanceof Error ? e.message : String(e);
-                        res.statusCode = 502;
-                        res.setHeader('Content-Type', 'application/json');
-                        res.end(JSON.stringify({
-                          error: 'YouTube download via Apify failed. ' + msg,
-                          details: msg,
-                          code: 'APIFY_YOUTUBE_FAILED',
-                        }));
-                      }
-                      return;
+                      console.error('Apify video download error (dev):', e);
+                      console.log('Falling back to local yt-dlp...');
                     }
                   } else if (isYouTube) {
                     console.log('⚠️ Using local yt-dlp for YouTube (APIFY_TOKEN not set). Add APIFY_TOKEN to .env and restart.');
@@ -424,7 +413,8 @@ export default defineConfig(({ mode }) => {
                     badgeFilters += `drawbox=x=${x}:y=${y}:w=${size}:h=${size}:color=0x${color}:t=fill:enable=\\'between(t\\,${startTime}\\,${endTime})\\'`;
 
                     // Draw text (rank number) on top of box
-                    badgeFilters += `,drawtext=text=\\'${rank}\\':escape_text=false:fontfile=${getFontPath('bold')}:fontsize=${badgeFontSize}:fontcolor=white:x=${x}+(${size}-text_w)/2:y=${y}+(${size}-text_h)/2:enable=\\'between(t\\,${startTime}\\,${endTime})\\'`;
+                    // Omit escape_text (not in FFmpeg 6.1.x); rank is numeric so safe
+                    badgeFilters += `,drawtext=text=\\'${rank}\\':fontfile=${getFontPath('bold')}:fontsize=${badgeFontSize}:fontcolor=white:x=${x}+(${size}-text_w)/2:y=${y}+(${size}-text_h)/2:enable=\\'between(t\\,${startTime}\\,${endTime})\\'`;
 
                     accumulatedTime += clipDuration;
                   }
