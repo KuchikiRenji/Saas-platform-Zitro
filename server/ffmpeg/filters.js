@@ -32,6 +32,17 @@ function normalizeColorToFFmpeg(color) {
 }
 
 /**
+ * Build FFmpeg drawbox color with alpha (0xRRGGBBAA)
+ * Opacity is 0-1; result is always exactly 10 chars for FFmpeg
+ */
+function buildDrawboxColor(rgbColor, opacity) {
+  const rgb = normalizeColorToFFmpeg(rgbColor); // 0xRRGGBB
+  const alphaNum = Math.min(255, Math.max(0, Math.round(Number(opacity) * 255)));
+  const alphaHex = alphaNum.toString(16).padStart(2, '0').slice(-2); // exactly 2 hex digits
+  return `${rgb}${alphaHex}`;
+}
+
+/**
  * Build caption filters for videos
  */
 export function buildCaptionFilters(videos, clipDurations, outputWidth, outputHeight) {
@@ -65,8 +76,10 @@ export function buildCaptionFilters(videos, clipDurations, outputWidth, outputHe
       // Build caption text filter
       const fontSize = Math.round((caption.format?.fontSize || 20) * (outputWidth / 1080));
       const fontColor = normalizeColorToFFmpeg(caption.format?.color || '#FFFFFF');
-      const bgColor = normalizeColorToFFmpeg(caption.format?.backgroundColor || '#000000');
-      const bgOpacity = Math.round((caption.format?.backgroundOpacity || 0.7) * 255).toString(16).padStart(2, '0');
+      const captionBoxColor = buildDrawboxColor(
+        caption.format?.backgroundColor || '#000000',
+        caption.format?.backgroundOpacity ?? 0.7
+      );
 
       // Escape text for FFmpeg
       const escapedText = caption.text
@@ -75,9 +88,9 @@ export function buildCaptionFilters(videos, clipDurations, outputWidth, outputHe
         .replace(/\[/g, "\\[")
         .replace(/\]/g, "\\]");
 
-      // Build drawtext filter with background box
+      // Build drawtext filter with background box (color must be 0xRRGGBBAA)
       let captionFilter = `drawbox=x=(w-text_w)/2-10:y=${yPos - fontSize - 10}:w=text_w+20:h=text_h+20:` +
-        `color=${bgColor}${bgOpacity}:t=fill:enable='between(t,${startTime},${endTime})',` +
+        `color=${captionBoxColor}:t=fill:enable='between(t,${startTime},${endTime})',` +
         `drawtext=text='${escapedText}':` +
         `fontsize=${fontSize}:` +
         `fontcolor=${fontColor}:` +
@@ -167,7 +180,7 @@ export function buildOverlayFilters(overlays, outputWidth, outputHeight, totalDu
       case 'lower-third': {
         const barHeight = 80;
         const barY = outputHeight - 150;
-        const bgColor = normalizeColorToFFmpeg(overlay.style?.backgroundColor || '#000000') + '80';
+        const bgColor = buildDrawboxColor(overlay.style?.backgroundColor || '#000000', 0.5); // 0x80 = 128/255
         const textColor = normalizeColorToFFmpeg(overlay.style?.color || '#FFFFFF');
 
         // Background bar

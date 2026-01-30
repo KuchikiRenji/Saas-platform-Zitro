@@ -165,6 +165,7 @@ export const RankingPreview = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const backgroundMusicRef = useRef<HTMLAudioElement | null>(null);
   const [fileUrls, setFileUrls] = useState<Record<string, string>>({});
+  const fileUrlsRef = useRef<Record<string, string>>({});
   const videosWithSrc = useMemo(() => {
     return config.videos.filter((v: VideoSource) => v.link || v.file);
   }, [config.videos]);
@@ -464,45 +465,58 @@ export const RankingPreview = ({
   // Create blob URLs for file uploads
   useEffect(() => {
     const urls: Record<string, string> = {};
-    const currentUrls: string[] = [];
-    
+    const newUrlSet = new Set<string>();
+
     config.videos.forEach((video: VideoSource) => {
       if (video.file) {
         try {
-          // Revoke old URL if it exists
-          const oldUrl = fileUrls[video.id];
-          if (oldUrl && oldUrl.startsWith('blob:')) {
-            try {
-              URL.revokeObjectURL(oldUrl);
-            } catch (e) {
-              // Ignore errors when revoking old URLs
-            }
-          }
-          
-          // Create new blob URL
           const newUrl = URL.createObjectURL(video.file);
           urls[video.id] = newUrl;
-          currentUrls.push(newUrl);
+          newUrlSet.add(newUrl);
         } catch (error) {
           console.error('Failed to create blob URL for video:', video.id, error);
         }
       }
     });
-    
+
+    const previousUrls = fileUrlsRef.current;
+    fileUrlsRef.current = urls;
     setFileUrls(urls);
-    
+
+    // Revoke OLD URLs only after React has re-rendered with new URLs.
+    // This prevents ERR_FILE_NOT_FOUND when video elements still reference old blob URLs.
+    const toRevoke = Object.values(previousUrls).filter(
+      (u) => u.startsWith('blob:') && !newUrlSet.has(u)
+    );
+    if (toRevoke.length > 0) {
+      const id = setTimeout(() => {
+        toRevoke.forEach((url) => {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            // Ignore
+          }
+        });
+      }, 100);
+      return () => clearTimeout(id);
+    }
+  }, [config.videos]);
+
+  // Revoke all blob URLs on unmount only
+  useEffect(() => {
     return () => {
-      // Cleanup: revoke all blob URLs
-      currentUrls.forEach((url) => {
-        try {
-          URL.revokeObjectURL(url);
-        } catch (error) {
-          // Ignore errors during cleanup
-        }
-      });
+      Object.values(fileUrlsRef.current).forEach((url) => {
+        if (url?.startsWith('blob:')) {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            // Ignore
+          }
+        });
+      };
+      fileUrlsRef.current = {};
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config.videos]); // Intentionally not including fileUrls to avoid infinite loop
+  }, []);
   const getVideoSrc = (video: VideoSource): string | undefined => {
     if (video.file) {
       const url = fileUrls[video.id];
