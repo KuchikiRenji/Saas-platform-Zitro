@@ -13,6 +13,49 @@ import {
 } from './clipHelpers';
 
 /**
+ * Get video duration from a File object
+ * Creates a temporary video element to read metadata
+ */
+const getVideoDuration = (file: File, timeoutMs = 15000): Promise<number> => {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    
+    const cleanup = () => {
+      URL.revokeObjectURL(url);
+      video.src = '';
+    };
+
+    const timeout = setTimeout(() => {
+      cleanup();
+      // If timeout, return a default duration
+      resolve(TIMING.DEFAULT_VIDEO_DURATION_SECONDS);
+    }, timeoutMs);
+
+    video.onloadedmetadata = () => {
+      clearTimeout(timeout);
+      const duration = video.duration;
+      cleanup();
+      
+      if (duration && isFinite(duration) && duration > 0) {
+        resolve(duration);
+      } else {
+        resolve(TIMING.DEFAULT_VIDEO_DURATION_SECONDS);
+      }
+    };
+
+    video.onerror = () => {
+      clearTimeout(timeout);
+      cleanup();
+      resolve(TIMING.DEFAULT_VIDEO_DURATION_SECONDS);
+    };
+
+    video.preload = 'metadata';
+    video.src = url;
+  });
+};
+
+/**
  * Download video from YouTube, TikTok, or Instagram URL using the server-side endpoint.
  * Returns a File object that can be used like a local upload.
  */
@@ -158,39 +201,77 @@ export const useAutoClippingUpload = ({
 
       if (videoFile) {
         // Advanced AI Analysis Flow
+        updateState({ analysisProgress: 15 });
+        
+        // 0. Get video duration first (use helper to ensure we get a valid duration)
+        console.log('📏 Getting video duration...');
+        let duration = videoRef.current?.duration;
+        if (!duration || !isFinite(duration) || duration <= 0) {
+          duration = await getVideoDuration(videoFile);
+        }
+        console.log(`✅ Video duration: ${duration}s`);
+        
         updateState({ analysisProgress: 20 });
         
-        // 1. Extract Audio
+        // 1. Extract Audio using FFmpeg.wasm
+        console.log('🎵 Loading FFmpeg...');
         await ffmpegEngine.load();
         updateState({ analysisProgress: 30 });
+        
+        console.log('🎵 Extracting audio...');
         const audioBlob = await ffmpegEngine.extractAudio(videoFile);
-        if (!audioBlob) throw new Error('Failed to extract audio');
+        if (!audioBlob) {
+          console.warn('⚠️ Audio extraction failed, using fallback clips');
+          clips = generateFallbackClipsForFile(duration);
+          updateState({ analysisProgress: 100 });
+          setTimeout(() => {
+            updateState({
+              isAnalyzing: false,
+              activeTab: 'clips',
+              generatedClips: clips,
+            });
+            onAnalysisComplete(clips);
+          }, TIMING.DELAY_MS.MEDIUM);
+          return;
+        }
         
         updateState({ analysisProgress: 45 });
         const audioFile = new File([audioBlob], 'audio.mp3', { type: 'audio/mpeg' });
+        console.log(`✅ Audio extracted: ${(audioFile.size / 1024 / 1024).toFixed(2)} MB`);
         
-        // 2. Transcribe
+        // 2. Transcribe using Whisper
+        console.log('🎤 Transcribing audio...');
         const transcription = await transcriptionService.transcribe(audioFile);
         updateState({ analysisProgress: 70 });
+        console.log(`✅ Transcription complete: ${transcription.text.length} characters`);
         
         // 3. Find Viral Moments using LLM
-        const duration = videoRef.current?.duration || 0;
+        console.log('🧠 Finding viral moments...');
         const viralMoments = await clipReasoningService.findViralMoments(transcription.text, duration);
         updateState({ analysisProgress: 90 });
+        console.log(`✅ Found ${viralMoments.length} viral moments`);
         
         clips = viralMoments.map((m, i) => ({
           id: `clip_${i}_${Date.now()}`,
           title: m.title,
-          startTimeSeconds: m.start,
-          endTimeSeconds: m.end,
-          duration: `${Math.floor(m.end - m.start)}s`,
-          score: m.score,
+          startTimeSeconds: Math.max(0, m.start),
+          endTimeSeconds: Math.min(duration, m.end),
+          duration: `${Math.floor(Math.max(1, m.end - m.start))}s`,
+          score: Math.min(100, Math.max(0, m.score)),
           thumbnail: '',
           reason: m.reason
         }));
 
+        // Filter out invalid clips
+        clips = clips.filter(c => 
+          c.endTimeSeconds > c.startTimeSeconds && 
+          c.startTimeSeconds >= 0 && 
+          c.endTimeSeconds <= duration
+        );
+
         if (clips.length === 0) {
-          clips = generateFallbackClipsForFile(duration || TIMING.DEFAULT_VIDEO_DURATION_SECONDS);
+          console.log('⚠️ No valid clips from LLM, using fallback');
+          clips = generateFallbackClipsForFile(duration);
         }
       }
 
@@ -204,22 +285,61 @@ export const useAutoClippingUpload = ({
         onAnalysisComplete(clips);
       }, TIMING.DELAY_MS.MEDIUM);
     } catch (error) {
-      console.error('Advanced clipping failed, falling back to audio analysis:', error);
-      // Fallback to basic audio analysis if advanced fails
-      const videoFile = state.uploadedFile;
-      if (videoFile) {
-        const duration = videoRef.current?.duration || TIMING.DEFAULT_VIDEO_DURATION_SECONDS;
-        const basicClips = await generateClipsFromAudio(videoFile, duration);
-        updateState({
-          isAnalyzing: false,
-          activeTab: 'clips',
-          generatedClips: basicClips,
-        });
-        onAnalysisComplete(basicClips);
+      console.error('❌ Advanced clipping failed:', error);
+      
+      // Use the local videoFile variable, not state (avoids stale closure)
+      // If we downloaded a file earlier in this function, use that
+      const fileToUse = videoFile || state.uploadedFile;
+      
+      if (fileToUse) {
+        try {
+          // Get video duration
+          let duration = videoRef.current?.duration;
+          if (!duration || !isFinite(duration) || duration <= 0) {
+            duration = await getVideoDuration(fileToUse);
+          }
+          
+          console.log('🔄 Trying basic audio analysis...');
+          const basicClips = await generateClipsFromAudio(fileToUse, duration);
+          
+          if (basicClips.length > 0) {
+            console.log(`✅ Audio analysis succeeded: ${basicClips.length} clips`);
+            updateState({
+              isAnalyzing: false,
+              activeTab: 'clips',
+              generatedClips: basicClips,
+            });
+            onAnalysisComplete(basicClips);
+          } else {
+            throw new Error('No clips from audio analysis');
+          }
+        } catch (audioError) {
+          console.error('❌ Audio analysis also failed:', audioError);
+          
+          // Final fallback: generate clips based on duration
+          let duration = videoRef.current?.duration;
+          if (!duration || !isFinite(duration) || duration <= 0) {
+            try {
+              duration = await getVideoDuration(fileToUse);
+            } catch {
+              duration = TIMING.DEFAULT_VIDEO_DURATION_SECONDS;
+            }
+          }
+          
+          console.log(`🔄 Using fallback clips for ${duration}s video`);
+          const fallbackClips = generateFallbackClipsForFile(duration);
+          updateState({
+            isAnalyzing: false,
+            activeTab: 'clips',
+            generatedClips: fallbackClips,
+          });
+          onAnalysisComplete(fallbackClips);
+        }
       } else {
         updateState({
           isAnalyzing: false,
           analysisProgress: 0,
+          downloadError: error instanceof Error ? error.message : 'Analysis failed. Please try again.',
         });
       }
     }
