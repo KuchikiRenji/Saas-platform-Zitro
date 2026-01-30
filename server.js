@@ -243,6 +243,14 @@ app.post('/api/download-video', async (req, res) => {
     const apifyToken = process.env.APIFY_TOKEN?.trim();
     const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
 
+    // In production, YouTube requires APIFY_TOKEN (set in Railway Variables; .env is not uploaded).
+    if (process.env.NODE_ENV === 'production' && isYouTube && !apifyToken) {
+      return res.status(503).json({
+        error: 'YouTube download is not configured. Set APIFY_TOKEN in Railway (Your Service → Variables). The .env file is not uploaded to GitHub.',
+        code: 'APIFY_TOKEN_NOT_SET',
+      });
+    }
+
     if (apifyToken && isYouTube) {
       const actorChoice = process.env.USE_VIDEO_DOWNLOAD_ACTOR?.trim() || '1';
       console.log('📥 Downloading via Apify Actor (USE_VIDEO_DOWNLOAD_ACTOR=%s):', actorChoice, url);
@@ -255,8 +263,11 @@ app.post('/api/download-video', async (req, res) => {
       }
     }
 
-    // Local yt-dlp: not installed on Railway/cloud by default (it's a system binary, not npm).
-    const ytDlpPaths = ['/usr/bin/yt-dlp', '/usr/local/bin/yt-dlp'];
+    // Local yt-dlp: check project public/venv first, then system paths.
+    const venvYtDlp = platform() === 'win32'
+      ? join(__dirname, 'public', 'venv', 'Scripts', 'yt-dlp.exe')
+      : join(__dirname, 'public', 'venv', 'bin', 'yt-dlp');
+    const ytDlpPaths = [venvYtDlp, '/usr/bin/yt-dlp', '/usr/local/bin/yt-dlp'];
     const ytDlpAvailable = ytDlpPaths.some((p) => existsSync(p));
     if (process.env.NODE_ENV === 'production' && !ytDlpAvailable) {
       const hint = isYouTube
@@ -277,9 +288,17 @@ app.post('/api/download-video', async (req, res) => {
       }
     }
 
-    const runYtDlp = (format) =>
+    const runYtDlp = (format, extractorArgs = null) =>
       new Promise((resolve, reject) => {
         const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
+        if (isYouTube) {
+          args.push('--js-runtimes', `node:${process.execPath}`);
+          if (extractorArgs) args.push('--extractor-args', extractorArgs);
+        }
+        const cookiesPath = join(__dirname, 'cookies.txt');
+        const ytCookiesPath = join(__dirname, 'youtube_cookies.txt');
+        if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
+        else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
         const child = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
         let stderr = '';
         child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
@@ -303,25 +322,36 @@ app.post('/api/download-video', async (req, res) => {
 
     console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', url);
 
-    let firstResult;
-    try {
-      firstResult = await runYtDlp('bv*+ba/b');
-    } catch (err) {
-      console.error('yt-dlp spawn error:', err);
-      const error = /** @type {any} */ (err);
-      if (error?.code === 'ENOENT') {
-        return res.status(500).json({ error: 'yt-dlp is not installed or not found in PATH on the server.' });
-      }
-      return res.status(500).json({ error: 'Failed to start video download' });
-    }
+    const ytDlpAttempts = isYouTube
+      ? [
+          ['bv*+ba/b', 'youtube:player_client=web'],
+          ['bv*+ba/b', null],
+          ['best[height<=1080]', 'youtube:player_client=android'],
+        ]
+      : [['bv*+ba/b', null], ['best[height<=1080]', null]];
 
-    if (firstResult.code !== 0) {
-      console.warn('❌ First attempt failed, trying fallback best[height<=1080]...', firstResult.stderr?.slice(0, 200));
-      const secondResult = await runYtDlp('best[height<=1080]');
-      if (secondResult.code !== 0) {
+    let lastStderr = '';
+    for (let i = 0; i < ytDlpAttempts.length; i++) {
+      const [format, extractorArgs] = ytDlpAttempts[i];
+      let result;
+      try {
+        result = await runYtDlp(format, extractorArgs);
+      } catch (err) {
+        console.error('yt-dlp spawn error:', err);
+        const error = /** @type {any} */ (err);
+        if (error?.code === 'ENOENT') {
+          return res.status(500).json({ error: 'yt-dlp is not installed or not found in PATH on the server.' });
+        }
+        return res.status(500).json({ error: 'Failed to start video download' });
+      }
+      lastStderr = result.stderr || '';
+      if (result.code === 0) break;
+      if (i < ytDlpAttempts.length - 1) {
+        console.warn(`❌ yt-dlp attempt ${i + 1} failed, trying next...`, lastStderr?.slice(0, 200));
+      } else {
         return res.status(500).json({
           error: 'Video download failed',
-          details: firstResult.stderr || 'No error output from yt-dlp',
+          details: lastStderr || 'No error output from yt-dlp',
         });
       }
     }

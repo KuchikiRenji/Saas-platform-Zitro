@@ -69,8 +69,8 @@ function getActorInput(actorKey, trimmedUrl, quality = '720') {
   }
 }
 
-// Fallback when bytepulse returns no items: boztek only (epctex requires renting)
-const FALLBACK_ACTOR_KEYS = ['boztek'];
+// Fallback actors to try in order (epctex requires renting, so not included)
+const FALLBACK_ACTOR_KEYS = ['boztek', 'mraxes', 'frederikhbb'];
 
 /**
  * Try to get video from run's default key-value store (e.g. boztek uploads MP4 to KV store).
@@ -183,15 +183,17 @@ export async function downloadViaApifyVideoActor(videoUrl, safeId, downloadsDir,
   const client = new ApifyClient({ token });
 
   const actorsToTry = [primaryKey, ...FALLBACK_ACTOR_KEYS.filter((k) => k !== primaryKey)];
+  let lastError = null;
 
   for (const actorKey of actorsToTry) {
     try {
       const result = await tryOneActor(client, actorKey, videoUrl, safeId, downloadsDir);
       if (result) return result;
     } catch (err) {
-      throw err;
+      lastError = err;
+      console.warn(`Apify actor ${actorKey} failed:`, err?.message || err);
     }
   }
 
-  throw new Error(`All Apify actors (${actorsToTry.join(', ')}) returned no items. Falling back to local yt-dlp if available.`);
+  throw lastError || new Error(`All Apify actors (${actorsToTry.join(', ')}) returned no items. Falling back to local yt-dlp if available.`);
 }

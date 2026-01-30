@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+package-lock.json
+
+# Production build
+dist/
+
+# Environment variables
+.env
+.env.local
+.env.production
+
+# Downloads directory (user-generated content)
+downloads/
+
+# Uploads directory (user uploads, do not commit)
+uploads/
+
+# Python venv in public (yt-dlp local; do not commit)
+public/venv/
+
+# Cookies file (contains sensitive authentication data)
+cookies.txt
+
+# PM2
+ecosystem.config.cjs
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Backup files
+*.backup
+server.js.backup

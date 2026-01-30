@@ -52,8 +52,14 @@ const FORMAT_SETTINGS: Record<ExportFormat, FormatConfig> = {
   gif: { mimeType: 'image/gif', extension: 'gif', codec: 'gif' },
 };
 
-// Load FFmpeg from local public directory (no CORS issues!)
-const FFMPEG_CORE_BASE_URL = '/ffmpeg/umd';
+// Project's FFmpeg WASM files: public/ffmpeg/umd (ffmpeg-core.js, ffmpeg-core.wasm).
+// Served at /ffmpeg/umd in dev; use Vite base URL so it works when app is under a subpath.
+const getFFmpegCoreBaseURL = (): string => {
+  const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
+  const path = base.endsWith('/') ? `${base}ffmpeg/umd` : `${base}/ffmpeg/umd`;
+  return path.replace(/\/+/g, '/');
+};
+const FFMPEG_CORE_BASE_URL = getFFmpegCoreBaseURL();
 const DEFAULT_AUDIO_BITRATE = 128000;
 const GIF_MAX_FPS = 15;
 const THUMBNAIL_WIDTH = 320;
