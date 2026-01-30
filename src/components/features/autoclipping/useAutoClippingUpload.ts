@@ -119,9 +119,11 @@ export const useAutoClippingUpload = ({
     
     updateState({ isAnalyzing: true, analysisProgress: 5, downloadError: null });
     
+    // Declare videoFile outside try block so catch can access it
+    let videoFile: File | null = state.uploadedFile;
+    
     try {
       let clips: GeneratedClip[] = [];
-      let videoFile: File | null = state.uploadedFile;
 
       // If we have a URL but no file, download the video first
       if (!videoFile && state.videoLink) {
