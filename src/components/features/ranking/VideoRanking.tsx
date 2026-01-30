@@ -791,12 +791,21 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
 
       console.log('📤 Uploading videos to server...');
 
-      const response = await fetch('/api/export-ranking-video', {
-        method: 'POST',
-        body: formData,
-      });
+      const exportTimeoutMs = 5 * 60 * 1000;
+      const abortController = new AbortController();
+      const timeoutId = setTimeout(() => abortController.abort(), exportTimeoutMs);
+      let response: Response;
+      try {
+        response = await fetch('/api/export-ranking-video', {
+          method: 'POST',
+          body: formData,
+          signal: abortController.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
-      if (!response.ok) {
+      if (!response!.ok) {
         const errorData = await response.json();
         throw new Error(errorData.error || 'Server-side export failed');
       }
@@ -858,7 +867,10 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       }
 
       setIsGenerating(false);
-      alert(`Export failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      const message = error instanceof Error && error.name === 'AbortError'
+        ? 'Export timed out. The server is taking too long (try fewer clips or lower quality).'
+        : (error instanceof Error ? error.message : 'Unknown error');
+      alert(`Export failed: ${message}`);
     }
   }, [videosWithSrc, config, textFormat, titlePosition]);
   const handleCreateNew = useCallback(() => {
@@ -914,12 +926,17 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
               <div className="absolute inset-0 w-20 h-20 rounded-full border-2 border-transparent border-t-blue-500/40 animate-spin" style={{ animationDuration: '3s' }} />
             </div>
             
-            {/* Progress Bar */}
+            {/* Progress Bar (animates to 72% then waits for server; 72% is intentional) */}
             <div className="w-full max-w-md">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-white text-sm font-medium">Generating Video...</span>
+                <span className="text-white text-sm font-medium">
+                  {generationProgress >= 0.71 ? 'Processing on server...' : 'Generating Video...'}
+                </span>
                 <span className="text-blue-400 text-sm font-medium">{Math.round(generationProgress * 100)}%</span>
               </div>
+              {generationProgress >= 0.71 && (
+                <p className="text-zinc-400 text-xs mb-2">Merge and export can take 1–2 minutes. Do not close this page.</p>
+              )}
               <div className="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
                 <div 
                   className="h-full bg-gradient-to-r from-[rgb(var(--color-brand-primary-rgb))] via-blue-500 to-blue-600 rounded-full transition-all duration-300 ease-out"

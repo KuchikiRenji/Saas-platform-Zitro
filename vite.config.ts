@@ -109,7 +109,10 @@ export default defineConfig(({ mode }) => {
 
                 const runLocalYtDlp = (): Promise<{ fileName: string }> => {
                   const outputTemplate = join(downloadsDir, `${safeId}.%(ext)s`);
-                  const ytDlpPaths = ['/usr/bin/yt-dlp', '/usr/local/bin/yt-dlp'];
+                  const venvYtDlp = platform() === 'win32'
+                    ? join(currentDir, 'public', 'venv', 'Scripts', 'yt-dlp.exe')
+                    : join(currentDir, 'public', 'venv', 'bin', 'yt-dlp');
+                  const ytDlpPaths = [venvYtDlp, '/usr/bin/yt-dlp', '/usr/local/bin/yt-dlp'];
                   let ytDlpPath = 'yt-dlp';
                   for (const p of ytDlpPaths) {
                     if (existsSync(p)) {
@@ -117,9 +120,17 @@ export default defineConfig(({ mode }) => {
                       break;
                     }
                   }
-                  const runOne = (format: string) =>
+                  const runOne = (format: string, extractorArgs: string | null = null) =>
                     new Promise<{ code: number; stderr: string }>((resolve, reject) => {
                       const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
+                      if (isYouTube) {
+                        args.push('--js-runtimes', `node:${process.execPath}`);
+                        if (extractorArgs) args.push('--extractor-args', extractorArgs);
+                      }
+                      const cookiesPath = join(currentDir, 'cookies.txt');
+                      const ytCookiesPath = join(currentDir, 'youtube_cookies.txt');
+                      if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
+                      else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
                       const proc = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
                       let stderr = '';
                       proc.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
@@ -138,19 +149,28 @@ export default defineConfig(({ mode }) => {
                       return null;
                     }
                   };
-                  return runOne('bv*+ba/b').then((first) => {
-                    if (first.code !== 0) {
-                      return runOne('best[height<=1080]').then((second) => {
-                        if (second.code !== 0) throw new Error(first.stderr || second.stderr || 'yt-dlp failed');
+                  const attempts: [string, string | null][] = isYouTube
+                    ? [
+                        ['bv*+ba/b', 'youtube:player_client=web'],
+                        ['bv*+ba/b', null],
+                        ['best[height<=1080]', 'youtube:player_client=android'],
+                      ]
+                    : [['bv*+ba/b', null], ['best[height<=1080]', null]];
+                  const runAttempts = async (): Promise<{ fileName: string }> => {
+                    let lastStderr = '';
+                    for (let i = 0; i < attempts.length; i++) {
+                      const [format, extractorArgs] = attempts[i];
+                      const result = await runOne(format, extractorArgs);
+                      lastStderr = result.stderr || '';
+                      if (result.code === 0) {
                         const fileName = findFile();
-                        if (!fileName) throw new Error('yt-dlp did not produce MP4');
-                        return { fileName };
-                      });
+                        if (fileName) return { fileName };
+                      }
+                      if (i < attempts.length - 1) console.warn(`yt-dlp attempt ${i + 1} failed, trying next...`);
                     }
-                    const fileName = findFile();
-                    if (!fileName) throw new Error('yt-dlp did not produce MP4');
-                    return { fileName };
-                  });
+                    throw new Error(lastStderr || 'yt-dlp failed');
+                  };
+                  return runAttempts();
                 };
 
                 (async () => {
@@ -764,6 +784,9 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
+    optimizeDeps: {
+      exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util', '@ffmpeg/core'],
+    },
     server: {
       port: validPort,
       host: resolvedHost,
