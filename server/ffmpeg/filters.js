@@ -33,7 +33,7 @@ function normalizeColorToFFmpeg(color) {
 
 /**
  * Build FFmpeg drawbox color with alpha (0xRRGGBBAA)
- * Opacity: 0-1 or 0-100 (if > 1 we treat as percentage). Result is always 0x + 8 hex digits.
+ * Opacity: 0-1 or 0-100 (if > 1 we treat as percentage). Result is always 0x + exactly 8 hex digits.
  */
 function buildDrawboxColor(rgbColor, opacity) {
   const rgb = normalizeColorToFFmpeg(rgbColor); // 0xRRGGBB
@@ -41,7 +41,12 @@ function buildDrawboxColor(rgbColor, opacity) {
   const normalized = raw > 1 ? Math.min(100, Math.max(0, raw)) / 100 : Math.max(0, Math.min(1, raw));
   const alphaNum = Math.min(255, Math.max(0, Math.round(normalized * 255)));
   const alphaHex = alphaNum.toString(16).padStart(2, '0').slice(-2); // exactly 2 hex digits
-  return `${rgb}${alphaHex}`;
+  const result = `${rgb}${alphaHex}`;
+  // Defensive: FFmpeg requires exactly 0xRRGGBBAA (8 hex digits). Truncate/pad to avoid invalid strings.
+  const hexOnly = result.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 8);
+  const rgbPart = hexOnly.slice(0, 6).padStart(6, '0');
+  const alphaPart = hexOnly.length > 6 ? hexOnly.slice(6, 8).padStart(2, '0') : 'ff';
+  return '0x' + rgbPart + alphaPart;
 }
 
 /**

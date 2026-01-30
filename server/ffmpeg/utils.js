@@ -89,7 +89,11 @@ export function hexToFFmpegColor(hex, alpha = 1) {
   const a = Math.min(255, Math.max(0, Math.round(normalized * 255)));
   const bgr = ((b << 16) | (g << 8) | r).toString(16).padStart(6, '0');
   const alphaHex = a.toString(16).padStart(2, '0').slice(-2);
-  return `0x${bgr}${alphaHex}`;
+  const result = `0x${bgr}${alphaHex}`;
+  const hexOnly = result.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 8);
+  const rgbPart = hexOnly.slice(0, 6).padStart(6, '0');
+  const alphaPart = hexOnly.length > 6 ? hexOnly.slice(6, 8).padStart(2, '0') : 'ff';
+  return '0x' + rgbPart + alphaPart;
 }
 
 /**
