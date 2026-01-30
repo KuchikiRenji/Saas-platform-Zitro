@@ -43,7 +43,7 @@ export default defineConfig(({ mode }) => {
 
   // Apify token: from .env (loadEnv) or process.env (shell). Used for YouTube download in dev.
   const apifyTokenAtStartup = (env.APIFY_TOKEN || process.env.APIFY_TOKEN)?.trim();
-  console.log('📥 Video download (dev):', apifyTokenAtStartup ? 'Apify enabled for YouTube' : 'Apify disabled (no APIFY_TOKEN) – using local yt-dlp');
+  console.log('📥 Video download (dev):', apifyTokenAtStartup ? 'Apify enabled for YouTube & Instagram' : 'Apify disabled (no APIFY_TOKEN) – using local yt-dlp');
 
   const downloadsDir = resolve(currentDir, './downloads');
 
@@ -106,6 +106,7 @@ export default defineConfig(({ mode }) => {
 
                 const apifyToken = (env.APIFY_TOKEN || process.env.APIFY_TOKEN)?.trim();
                 const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
+                const isInstagram = lowerUrl.includes('instagram.com');
 
                 const runLocalYtDlp = (): Promise<{ fileName: string }> => {
                   const outputTemplate = join(downloadsDir, `${safeId}.%(ext)s`);
@@ -193,6 +194,22 @@ export default defineConfig(({ mode }) => {
                     console.log('⚠️ Using local yt-dlp for YouTube (APIFY_TOKEN not set). Add APIFY_TOKEN to .env and restart.');
                   }
 
+                  if (apifyToken && isInstagram) {
+                    try {
+                      const { downloadViaApifyInstagram } = await import('./server/apifyInstagramDownload.js');
+                      const { fileName } = await downloadViaApifyInstagram(url, safeId, downloadsDir, apifyToken);
+                      if (!res.headersSent) {
+                        res.statusCode = 200;
+                        res.setHeader('Content-Type', 'application/json');
+                        res.end(JSON.stringify({ url: `/downloads/${fileName}` }));
+                      }
+                      return;
+                    } catch (e) {
+                      console.error('Apify Instagram download error (dev):', e);
+                      console.log('Falling back to local yt-dlp for Instagram...');
+                    }
+                  }
+
                   try {
                     const { fileName } = await runLocalYtDlp();
                     if (!res.headersSent) {
@@ -204,11 +221,14 @@ export default defineConfig(({ mode }) => {
                     console.error('yt-dlp error (dev):', e);
                     if (!res.headersSent) {
                       res.statusCode = 500;
+                      const msg = e instanceof Error ? e.message : String(e);
+                      const isInstagram = lowerUrl.includes('instagram.com');
+                      const needsLogin = /login required|rate-limit|cookies|authentication/i.test(msg);
+                      const friendlyError = isInstagram && needsLogin
+                        ? 'Instagram requires login. Add cookies.txt (from a logged-in Instagram session) to the project root, or upload the video file manually.'
+                        : 'Video download failed';
                       res.setHeader('Content-Type', 'application/json');
-                      res.end(JSON.stringify({
-                        error: 'Video download failed',
-                        details: e instanceof Error ? e.message : String(e),
-                      }));
+                      res.end(JSON.stringify({ error: friendlyError, details: msg }));
                     }
                   }
                 })();
@@ -393,7 +413,8 @@ export default defineConfig(({ mode }) => {
                     badgeFilters += `drawbox=x=${x}:y=${y}:w=${size}:h=${size}:color=0x${color}:t=fill:enable=\\'between(t\\,${startTime}\\,${endTime})\\'`;
 
                     // Draw text (rank number) on top of box
-                    badgeFilters += `,drawtext=text=\\'${rank}\\':escape_text=false:fontfile=${getFontPath('bold')}:fontsize=${badgeFontSize}:fontcolor=white:x=${x}+(${size}-text_w)/2:y=${y}+(${size}-text_h)/2:enable=\\'between(t\\,${startTime}\\,${endTime})\\'`;
+                    // Omit escape_text (not in FFmpeg 6.1.x); rank is numeric so safe
+                    badgeFilters += `,drawtext=text=\\'${rank}\\':fontfile=${getFontPath('bold')}:fontsize=${badgeFontSize}:fontcolor=white:x=${x}+(${size}-text_w)/2:y=${y}+(${size}-text_h)/2:enable=\\'between(t\\,${startTime}\\,${endTime})\\'`;
 
                     accumulatedTime += clipDuration;
                   }

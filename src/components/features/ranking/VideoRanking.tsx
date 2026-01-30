@@ -280,29 +280,22 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         videoEl.load();
       });
       
-      // Ensure video metadata is loaded
-      if (videoEl.readyState < 2) {
-        await new Promise<void>((resolve, reject) => {
-          let attempts = 0;
-          const maxAttempts = 300; // 30 seconds max
-          const checkReady = () => {
-            attempts++;
-            if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
-              resolve();
-            } else if (attempts >= maxAttempts) {
-              reject(new Error(`Video ${video.id} failed to load metadata`));
-            } else {
-              setTimeout(checkReady, 100);
-            }
-          };
-          checkReady();
-        });
-      }
-      
-      // Verify video has valid dimensions
-      if (videoEl.videoWidth === 0 || videoEl.videoHeight === 0) {
-        throw new Error(`Video ${video.id} has invalid dimensions`);
-      }
+      // Always wait for valid dimensions (browser may report readyState >= 2 before videoWidth/Height are set)
+      await new Promise<void>((resolve, reject) => {
+        let attempts = 0;
+        const maxAttempts = 300; // 30 seconds max
+        const checkDimensions = () => {
+          attempts++;
+          if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+            resolve();
+          } else if (attempts >= maxAttempts) {
+            reject(new Error(`Video ${video.id} has invalid dimensions or could not be decoded. Try re-uploading or use a different format (e.g. MP4).`));
+          } else {
+            setTimeout(checkDimensions, 100);
+          }
+        };
+        checkDimensions();
+      });
       
       loadedVideos.push(videoEl);
     }
