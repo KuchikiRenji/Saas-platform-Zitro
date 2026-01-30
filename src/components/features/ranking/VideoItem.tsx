@@ -115,7 +115,11 @@ export const VideoItem = ({
 
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || 'Failed to download video');
+        const message = data.error || 'Failed to download video';
+        const detail = data.details && typeof data.details === 'string'
+          ? data.details.replace(/\s+/g, ' ').slice(0, 200)
+          : '';
+        throw new Error(detail ? `${message}. ${detail}` : message);
       }
 
       const data: { url?: string } = await response.json();

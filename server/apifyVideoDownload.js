@@ -1,7 +1,7 @@
 /**
  * Download video via Apify public video-download Actors. Uses APIFY_TOKEN only; no local yt-dlp.
- * Default: bytepulse (faster, no residential proxy). Fallbacks: epctex then boztek.
- * USE_VIDEO_DOWNLOAD_ACTOR: 1 | bytepulse | boztek | epctex | mraxes | frederikhbb.
+ * Prefer bytepulse and boztek first (no extra cost); then mraxes/frederikhbb (may require rent or cookies).
+ * USE_VIDEO_DOWNLOAD_ACTOR: 1 | bytepulse | boztek | mraxes | frederikhbb | epctex.
  * For YouTube URLs only. Reads from run dataset (direct MP4 URL) or run key-value store (binary MP4, e.g. boztek).
  */
 import { ApifyClient } from 'apify-client';
@@ -69,8 +69,8 @@ function getActorInput(actorKey, trimmedUrl, quality = '720') {
   }
 }
 
-// Fallback actors to try in order (epctex requires renting, so not included)
-const FALLBACK_ACTOR_KEYS = ['boztek', 'mraxes', 'frederikhbb'];
+// Try bytepulse and boztek first (no extra cost); then mraxes/frederikhbb (may require rent).
+const FALLBACK_ACTOR_KEYS = ['bytepulse', 'boztek', 'mraxes', 'frederikhbb'];
 
 /**
  * Try to get video from run's default key-value store (e.g. boztek uploads MP4 to KV store).

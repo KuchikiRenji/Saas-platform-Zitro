@@ -8,6 +8,7 @@ import multer from 'multer';
 import { processRankingVideo } from './server/ffmpeg/rankingProcessor.js';
 import { processSplitScreenVideo } from './server/ffmpeg/splitScreenProcessor.js';
 import { downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
+import { downloadViaApifyInstagram } from './server/apifyInstagramDownload.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -242,6 +243,7 @@ app.post('/api/download-video', async (req, res) => {
 
     const apifyToken = process.env.APIFY_TOKEN?.trim();
     const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
+    const isInstagram = lowerUrl.includes('instagram.com');
 
     // In production, YouTube requires APIFY_TOKEN (set in Railway Variables; .env is not uploaded).
     if (process.env.NODE_ENV === 'production' && isYouTube && !apifyToken) {
@@ -251,15 +253,32 @@ app.post('/api/download-video', async (req, res) => {
       });
     }
 
+    // When APIFY_TOKEN is set, use Apify only for YouTube (no yt-dlp fallback).
     if (apifyToken && isYouTube) {
       const actorChoice = process.env.USE_VIDEO_DOWNLOAD_ACTOR?.trim() || '1';
-      console.log('📥 Downloading via Apify Actor (USE_VIDEO_DOWNLOAD_ACTOR=%s):', actorChoice, url);
+      console.log('📥 Downloading YouTube via Apify Actor (USE_VIDEO_DOWNLOAD_ACTOR=%s):', actorChoice, url);
       try {
         const { fileName } = await downloadViaApifyVideoActor(url, safeId, downloadsDir, apifyToken, actorChoice);
         return res.status(200).json({ url: `/downloads/${fileName}` });
       } catch (err) {
-        console.error('Apify video download error:', err);
-        console.log('Falling back to local yt-dlp...');
+        console.error('Apify YouTube download error:', err);
+        const msg = err?.message || String(err);
+        return res.status(502).json({
+          error: 'YouTube download via Apify failed. ' + msg,
+          details: msg,
+          code: 'APIFY_YOUTUBE_FAILED',
+        });
+      }
+    }
+
+    if (apifyToken && isInstagram) {
+      console.log('📥 Downloading Instagram via Apify instagram-scraper:', url);
+      try {
+        const { fileName } = await downloadViaApifyInstagram(url, safeId, downloadsDir, apifyToken);
+        return res.status(200).json({ url: `/downloads/${fileName}` });
+      } catch (err) {
+        console.error('Apify Instagram download error:', err);
+        console.log('Falling back to local yt-dlp for Instagram...');
       }
     }
 
@@ -349,9 +368,15 @@ app.post('/api/download-video', async (req, res) => {
       if (i < ytDlpAttempts.length - 1) {
         console.warn(`❌ yt-dlp attempt ${i + 1} failed, trying next...`, lastStderr?.slice(0, 200));
       } else {
+        const details = lastStderr || 'No error output from yt-dlp';
+        const isInstagram = lowerUrl.includes('instagram.com');
+        const needsLogin = /login required|rate-limit|cookies|authentication/i.test(details);
+        const friendlyError = isInstagram && needsLogin
+          ? 'Instagram requires login. Add cookies.txt (from a logged-in Instagram session) to the project root, or upload the video file manually.'
+          : 'Video download failed';
         return res.status(500).json({
-          error: 'Video download failed',
-          details: lastStderr || 'No error output from yt-dlp',
+          error: friendlyError,
+          details,
         });
       }
     }
