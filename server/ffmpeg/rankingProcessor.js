@@ -18,6 +18,34 @@ import {
 } from './filters.js';
 
 /**
+ * Normalize color string to FFmpeg format (0xRRGGBB)
+ * Handles: #RRGGBB, RRGGBB, 0xRRGGBB, malformed values
+ */
+function normalizeBackgroundColor(color) {
+  if (!color || typeof color !== 'string') return '0x000000';
+  
+  // Already in FFmpeg format - validate and fix length
+  if (color.startsWith('0x')) {
+    const hexPart = color.slice(2).replace(/[^0-9a-fA-F]/g, '');
+    return '0x' + hexPart.slice(0, 6).padStart(6, '0');
+  }
+  
+  // Remove # if present
+  let hex = color.startsWith('#') ? color.slice(1) : color;
+  
+  // Remove any non-hex characters
+  hex = hex.replace(/[^0-9a-fA-F]/g, '');
+  
+  // Take only first 6 chars (RGB, no alpha)
+  if (hex.length > 6) hex = hex.slice(0, 6);
+  
+  // Pad if too short
+  hex = hex.padStart(6, '0');
+  
+  return `0x${hex}`;
+}
+
+/**
  * Process ranking video with all effects
  */
 export async function processRankingVideo(req, res, options = {}) {
@@ -66,7 +94,9 @@ export async function processRankingVideo(req, res, options = {}) {
     const qualitySettings = getQualitySettings(quality);
     const { width: outputWidth, height: outputHeight, crf, preset, bitrate } = qualitySettings;
 
-    console.log(`📐 Output: ${outputWidth}x${outputHeight}`);
+    // Normalize background color for FFmpeg
+    const normalizedBackground = normalizeBackgroundColor(background);
+    console.log(`📐 Output: ${outputWidth}x${outputHeight}, background: ${normalizedBackground}`);
 
     // Calculate video area
     const videoAreaHeight = Math.round((videoHeight / 100) * outputHeight);
@@ -112,12 +142,12 @@ export async function processRankingVideo(req, res, options = {}) {
       filterComplex.push(
         `[${i}:v]trim=start=${trimStart}:duration=${duration},setpts=PTS-STARTPTS,` +
         `scale=${outputWidth}:${videoAreaHeight}:force_original_aspect_ratio=decrease:flags=lanczos,` +
-        `pad=${outputWidth}:${videoAreaHeight}:(ow-iw)/2:(oh-ih)/2:color=${background}[v${i}scaled]`
+        `pad=${outputWidth}:${videoAreaHeight}:(ow-iw)/2:(oh-ih)/2:color=${normalizedBackground}[v${i}scaled]`
       );
 
       // Create full frame with video at bottom
       filterComplex.push(
-        `color=c=${background}:s=${outputWidth}x${outputHeight}:d=${duration}[bg${i}]`,
+        `color=c=${normalizedBackground}:s=${outputWidth}x${outputHeight}:d=${duration}[bg${i}]`,
         `[bg${i}][v${i}scaled]overlay=0:${videoAreaY}[v${i}full]`
       );
 

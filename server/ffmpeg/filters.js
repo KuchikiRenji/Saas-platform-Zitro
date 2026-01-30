@@ -4,6 +4,34 @@
  */
 
 /**
+ * Normalize color string to FFmpeg format (0xRRGGBB)
+ * Handles: #RRGGBB, RRGGBB, 0xRRGGBB, malformed values
+ */
+function normalizeColorToFFmpeg(color) {
+  if (!color || typeof color !== 'string') return '0xFFFFFF';
+  
+  // Already in FFmpeg format - validate and fix length
+  if (color.startsWith('0x')) {
+    const hexPart = color.slice(2).replace(/[^0-9a-fA-F]/g, '');
+    return '0x' + hexPart.slice(0, 6).padStart(6, '0');
+  }
+  
+  // Remove # if present
+  let hex = color.startsWith('#') ? color.slice(1) : color;
+  
+  // Remove any non-hex characters
+  hex = hex.replace(/[^0-9a-fA-F]/g, '');
+  
+  // Take only first 6 chars (RGB, no alpha)
+  if (hex.length > 6) hex = hex.slice(0, 6);
+  
+  // Pad if too short
+  hex = hex.padStart(6, '0');
+  
+  return `0x${hex}`;
+}
+
+/**
  * Build caption filters for videos
  */
 export function buildCaptionFilters(videos, clipDurations, outputWidth, outputHeight) {
@@ -36,8 +64,8 @@ export function buildCaptionFilters(videos, clipDurations, outputWidth, outputHe
 
       // Build caption text filter
       const fontSize = Math.round((caption.format?.fontSize || 20) * (outputWidth / 1080));
-      const fontColor = (caption.format?.color || '#FFFFFF').replace('#', '0x');
-      const bgColor = (caption.format?.backgroundColor || '#000000').replace('#', '0x');
+      const fontColor = normalizeColorToFFmpeg(caption.format?.color || '#FFFFFF');
+      const bgColor = normalizeColorToFFmpeg(caption.format?.backgroundColor || '#000000');
       const bgOpacity = Math.round((caption.format?.backgroundOpacity || 0.7) * 255).toString(16).padStart(2, '0');
 
       // Escape text for FFmpeg
@@ -105,7 +133,7 @@ export function buildOverlayFilters(overlays, outputWidth, outputHeight, totalDu
     switch (overlay.type) {
       case 'text': {
         const fontSize = Math.round((overlay.style?.fontSize || 24) * (outputWidth / 1080));
-        const color = (overlay.style?.color || '#FFFFFF').replace('#', '0x');
+        const color = normalizeColorToFFmpeg(overlay.style?.color || '#FFFFFF');
         const escapedText = (overlay.content || '')
           .replace(/'/g, "\\'")
           .replace(/:/g, "\\:")
@@ -139,8 +167,8 @@ export function buildOverlayFilters(overlays, outputWidth, outputHeight, totalDu
       case 'lower-third': {
         const barHeight = 80;
         const barY = outputHeight - 150;
-        const bgColor = (overlay.style?.backgroundColor || '#000000').replace('#', '0x') + '80';
-        const textColor = (overlay.style?.color || '#FFFFFF').replace('#', '0x');
+        const bgColor = normalizeColorToFFmpeg(overlay.style?.backgroundColor || '#000000') + '80';
+        const textColor = normalizeColorToFFmpeg(overlay.style?.color || '#FFFFFF');
 
         // Background bar
         filters.push(
@@ -172,7 +200,7 @@ export function buildOverlayFilters(overlays, outputWidth, outputHeight, totalDu
       case 'progress-bar': {
         const barHeight = 6;
         const barY = outputHeight - 20;
-        const barColor = (overlay.style?.color || '#00FF00').replace('#', '0x');
+        const barColor = normalizeColorToFFmpeg(overlay.style?.color || '#00FF00');
 
         // Dynamic progress bar that grows over time
         filters.push(
