@@ -133,10 +133,9 @@ export const transcriptionService = {
     formData.append('file', audioFile);
     formData.append('model', 'whisper-1');
     formData.append('response_format', 'verbose_json');
+    formData.append('_openai_path', '/audio/transcriptions');
 
-    return invokeEdgeFunctionFormData<TranscriptionResponse>('openai-proxy', formData, {
-      'x-openai-path': '/audio/transcriptions'
-    });
+    return invokeEdgeFunctionFormData<TranscriptionResponse>('openai-proxy', formData);
   },
 
   async transcribeUrl(url: string, language?: string): Promise<TranscriptionResponse> {

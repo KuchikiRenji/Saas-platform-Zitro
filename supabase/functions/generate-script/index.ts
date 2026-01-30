@@ -148,15 +148,19 @@ serve(async (req) => {
     }
 
     const scriptData = JSON.parse(content)
-    
+    // When prompt asks for a raw JSON array (e.g. viral moments), AI returns array; normalize to script field
+    const scriptText = typeof scriptData === 'object' && scriptData !== null && Array.isArray(scriptData)
+      ? JSON.stringify(scriptData)
+      : (scriptData?.script ?? '')
+
     return jsonResponse({
       job_id: `script-${Date.now()}`,
       status: 'completed',
-      title: scriptData.title || 'Untitled Script',
-      script: scriptData.script || '',
-      sections: scriptData.sections || [],
-      estimated_total_duration: scriptData.estimated_total_duration || request.duration_seconds || 60,
-      word_count: scriptData.word_count || scriptData.script?.split(' ').length || 0,
+      title: scriptData?.title || 'Untitled Script',
+      script: scriptText,
+      sections: scriptData?.sections || [],
+      estimated_total_duration: scriptData?.estimated_total_duration ?? request.duration_seconds ?? 60,
+      word_count: scriptData?.word_count ?? (typeof scriptText === 'string' && scriptText ? scriptText.split(/\s+/).length : 0),
       credits_used: 1,
     }, 200, corsHeaders)
   } catch (error) {

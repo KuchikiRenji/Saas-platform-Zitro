@@ -9,9 +9,51 @@ import { ffmpegEngine } from '../../../lib/ffmpegEngine';
 import {
   generateClipsFromAudio,
   generateFallbackClipsForFile,
-  generateClipsFromLink,
   GeneratedClip,
 } from './clipHelpers';
+
+/**
+ * Download video from YouTube, TikTok, or Instagram URL using the server-side endpoint.
+ * Returns a File object that can be used like a local upload.
+ */
+const downloadVideoFromUrl = async (
+  url: string,
+  onProgress?: (message: string) => void
+): Promise<File> => {
+  onProgress?.('Connecting to server...');
+  
+  const response = await fetch('/api/download-video', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const message = data.error || 'Failed to download video';
+    const detail = data.details && typeof data.details === 'string'
+      ? data.details.replace(/\s+/g, ' ').slice(0, 200)
+      : '';
+    throw new Error(detail ? `${message}. ${detail}` : message);
+  }
+
+  const data: { url?: string } = await response.json();
+  if (!data.url) {
+    throw new Error('Download did not return a video URL');
+  }
+
+  onProgress?.('Fetching video file...');
+  
+  // Fetch the video from the returned URL
+  const fileResponse = await fetch(data.url);
+  if (!fileResponse.ok) {
+    throw new Error('Failed to load downloaded video');
+  }
+
+  const blob = await fileResponse.blob();
+  const fileName = 'video_from_link.mp4';
+  return new File([blob], fileName, { type: 'video/mp4' });
+};
 
 interface UseAutoClippingUploadProps {
   state: AutoClippingState;
@@ -56,22 +98,72 @@ export const useAutoClippingUpload = ({
   }, []);
 
   const performAnalysis = useCallback(async () => {
-    if (!state.uploadedFile && !state.videoLink) return;
-    if (!requireSubscription('Auto Clipping')) return;
+    console.log('🎬 Starting auto-clipping analysis...', {
+      hasFile: !!state.uploadedFile,
+      hasLink: !!state.videoLink,
+      link: state.videoLink || '(none)',
+    });
+
+    if (!state.uploadedFile && !state.videoLink) {
+      console.log('❌ No file or link provided, aborting');
+      return;
+    }
+
+    // Check subscription - this will show paywall if needed
+    const hasSubscription = requireSubscription('Auto Clipping');
+    console.log('🔐 Subscription check result:', hasSubscription);
+    if (!hasSubscription) {
+      console.log('❌ Subscription required, showing paywall');
+      return;
+    }
     
-    updateState({ isAnalyzing: true, analysisProgress: 10 });
+    updateState({ isAnalyzing: true, analysisProgress: 5, downloadError: null });
     
     try {
       let clips: GeneratedClip[] = [];
+      let videoFile: File | null = state.uploadedFile;
 
-      if (state.uploadedFile) {
+      // If we have a URL but no file, download the video first
+      if (!videoFile && state.videoLink) {
+        updateState({ isDownloading: true, analysisProgress: 5 });
+        try {
+          console.log('📥 Downloading video from URL:', state.videoLink);
+          videoFile = await downloadVideoFromUrl(state.videoLink, (msg) => {
+            console.log('📥 Download progress:', msg);
+          });
+          console.log('✅ Video downloaded successfully:', videoFile.name, videoFile.size);
+          
+          // Update state with the downloaded file so it can be used for preview
+          updateState({ 
+            uploadedFile: videoFile, 
+            isDownloading: false,
+            analysisProgress: 15 
+          });
+          
+          // Wait a moment for the video element to load
+          await new Promise(resolve => setTimeout(resolve, 500));
+        } catch (downloadError) {
+          console.error('❌ Video download failed:', downloadError);
+          updateState({ 
+            isDownloading: false, 
+            isAnalyzing: false,
+            analysisProgress: 0,
+            downloadError: downloadError instanceof Error 
+              ? downloadError.message 
+              : 'Failed to download video. Please try uploading the file manually.'
+          });
+          return;
+        }
+      }
+
+      if (videoFile) {
         // Advanced AI Analysis Flow
         updateState({ analysisProgress: 20 });
         
         // 1. Extract Audio
         await ffmpegEngine.load();
         updateState({ analysisProgress: 30 });
-        const audioBlob = await ffmpegEngine.extractAudio(state.uploadedFile);
+        const audioBlob = await ffmpegEngine.extractAudio(videoFile);
         if (!audioBlob) throw new Error('Failed to extract audio');
         
         updateState({ analysisProgress: 45 });
@@ -100,9 +192,6 @@ export const useAutoClippingUpload = ({
         if (clips.length === 0) {
           clips = generateFallbackClipsForFile(duration || TIMING.DEFAULT_VIDEO_DURATION_SECONDS);
         }
-      } else {
-        // Fallback for links for now
-        clips = await generateClipsFromLink();
       }
 
       updateState({ analysisProgress: 100 });
@@ -117,9 +206,10 @@ export const useAutoClippingUpload = ({
     } catch (error) {
       console.error('Advanced clipping failed, falling back to audio analysis:', error);
       // Fallback to basic audio analysis if advanced fails
-      if (state.uploadedFile) {
+      const videoFile = state.uploadedFile;
+      if (videoFile) {
         const duration = videoRef.current?.duration || TIMING.DEFAULT_VIDEO_DURATION_SECONDS;
-        const basicClips = await generateClipsFromAudio(state.uploadedFile, duration);
+        const basicClips = await generateClipsFromAudio(videoFile, duration);
         updateState({
           isAnalyzing: false,
           activeTab: 'clips',
@@ -127,13 +217,13 @@ export const useAutoClippingUpload = ({
         });
         onAnalysisComplete(basicClips);
       } else {
-      updateState({
+        updateState({
           isAnalyzing: false,
-        analysisProgress: 0,
-      });
+          analysisProgress: 0,
+        });
       }
     }
-  }, [state.uploadedFile, state.videoLink, updateState, videoRef, onAnalysisComplete]);
+  }, [state.uploadedFile, state.videoLink, updateState, videoRef, onAnalysisComplete, requireSubscription]);
 
   return {
     handleDragOver,

@@ -1103,7 +1103,28 @@ app.post('/api/export-split-screen-video-old', upload.fields([{ name: 'mainVideo
   }
 });
 
-app.use(express.static(join(__dirname, 'dist')));
+// FFmpeg.wasm: serve at root path too so requests to /ffmpeg-core.js get JS (not index.html from catch-all)
+const distFfmpeg = join(__dirname, 'dist', 'ffmpeg', 'esm');
+app.get('/ffmpeg-core.js', (_req, res) => {
+  res.type('application/javascript');
+  res.sendFile(join(distFfmpeg, 'ffmpeg-core.js'), { maxAge: '1d' }, (err) => {
+    if (err) res.status(404).end();
+  });
+});
+app.get('/ffmpeg-core.wasm', (_req, res) => {
+  res.type('application/wasm');
+  res.sendFile(join(distFfmpeg, 'ffmpeg-core.wasm'), { maxAge: '1d' }, (err) => {
+    if (err) res.status(404).end();
+  });
+});
+
+// Serve built app; ensure /ffmpeg/* has correct MIME
+app.use(express.static(join(__dirname, 'dist'), {
+  setHeaders: (res, filePath) => {
+    if (filePath.endsWith('.wasm')) res.setHeader('Content-Type', 'application/wasm');
+    if (filePath.endsWith('.js') && filePath.includes('ffmpeg')) res.setHeader('Content-Type', 'application/javascript');
+  },
+}));
 
 app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));

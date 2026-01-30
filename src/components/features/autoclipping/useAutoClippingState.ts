@@ -7,6 +7,8 @@ export interface AutoClippingState {
   uploadedFile: File | null;
   uploadedVideoUrl: string | null;
   isDragging: boolean;
+  isDownloading: boolean;
+  downloadError: string | null;
   isAnalyzing: boolean;
   analysisProgress: number;
   generatedClips: GeneratedClip[];
@@ -24,6 +26,8 @@ const INITIAL_STATE: AutoClippingState = {
   uploadedFile: null,
   uploadedVideoUrl: null,
   isDragging: false,
+  isDownloading: false,
+  downloadError: null,
   isAnalyzing: false,
   analysisProgress: 0,
   generatedClips: [],
