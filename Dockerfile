@@ -9,11 +9,11 @@ RUN apk add --no-cache ffmpeg python3 py3-pip \
 # Set working directory
 WORKDIR /app
 
-# Copy package files (package*.json so lock file is used if present in repo)
-COPY package*.json ./
+# Copy package file (package-lock.json is in .gitignore, so it is not in GitHub — use npm install)
+COPY package.json ./
 
-# Install dependencies (npm ci if lock exists, else npm install)
-RUN npm ci || npm install
+# Install dependencies (use npm install since lock file is not in repo)
+RUN npm install
 
 # Copy the rest of the application code
 COPY . .
