@@ -64,6 +64,38 @@ const buildSystemPrompt = (request: ScriptRequest): string => {
       "word_count": 0
     }`
   }
+
+  // Detect viral moments analysis request (from clipReasoningService)
+  const isViralMomentsRequest = request.type === 'custom' && 
+    (request.prompt.toLowerCase().includes('"moments"') || 
+     request.prompt.toLowerCase().includes('viral') ||
+     request.prompt.toLowerCase().includes('engaging segments'))
+  
+  if (isViralMomentsRequest) {
+    return `You are an expert video content analyst. Analyze the provided transcript and identify the most engaging, viral-worthy segments.
+
+For each identified moment, determine:
+- Precise start and end timestamps (in seconds)
+- A catchy, clickable title
+- Why this segment is engaging
+- A virality score from 0-100
+
+You MUST return a valid JSON object with this EXACT structure:
+{
+  "moments": [
+    { "start": 10.5, "end": 25.0, "title": "Catchy Title Here", "reason": "Brief explanation of why this is engaging", "score": 95 },
+    { "start": 30.0, "end": 50.0, "title": "Another Engaging Moment", "reason": "Another explanation", "score": 88 }
+  ]
+}
+
+Rules:
+- Return 3-6 moments, sorted by score (highest first)
+- Each moment should be 10-60 seconds long
+- Ensure timestamps don't overlap
+- Scores should vary realistically
+- Titles should be attention-grabbing
+- Focus on emotionally engaging, surprising, or informative content`
+  }
   
   return `You are an expert viral content scriptwriter. Create a ${request.type} script that is ${toneStyle}.
   
