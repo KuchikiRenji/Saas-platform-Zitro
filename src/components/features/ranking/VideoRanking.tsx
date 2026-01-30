@@ -233,6 +233,7 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
     }
     const loadedVideos: HTMLVideoElement[] = [];
     const blobUrls: string[] = [];
+    const skippedVideos: string[] = []; // Track videos that couldn't be decoded by browser
     
     for (const video of exportVideos) {
       const videoEl = document.createElement('video');
@@ -253,54 +254,71 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         continue;
       }
       
-      // Wait for video to be fully loaded and ready
-      await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          reject(new Error(`Video loading timeout for ${video.id}`));
-        }, 30000); // 30 second timeout
-        
-        const onLoadedData = () => {
-          if (videoEl.readyState >= 2) {
+      // Try to load and decode video - if browser can't decode codec, skip for preview but continue export
+      try {
+        // Wait for video to be fully loaded and ready
+        await new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => {
+            reject(new Error(`Video loading timeout for ${video.id}`));
+          }, 30000); // 30 second timeout
+          
+          const onLoadedData = () => {
+            if (videoEl.readyState >= 2) {
+              clearTimeout(timeout);
+              videoEl.removeEventListener('loadeddata', onLoadedData);
+              videoEl.removeEventListener('error', onError);
+              resolve();
+            }
+          };
+          
+          const onError = () => {
             clearTimeout(timeout);
             videoEl.removeEventListener('loadeddata', onLoadedData);
             videoEl.removeEventListener('error', onError);
-            resolve();
-          }
-        };
+            reject(new Error(`Failed to load video ${video.id}`));
+          };
+          
+          videoEl.addEventListener('loadeddata', onLoadedData);
+          videoEl.addEventListener('error', onError);
+          videoEl.load();
+        });
         
-        const onError = () => {
-          clearTimeout(timeout);
-          videoEl.removeEventListener('loadeddata', onLoadedData);
-          videoEl.removeEventListener('error', onError);
-          reject(new Error(`Failed to load video ${video.id}`));
-        };
+        // Wait for valid dimensions (reduced timeout - 5 seconds max for dimension check)
+        await new Promise<void>((resolve, reject) => {
+          let attempts = 0;
+          const maxAttempts = 50; // 5 seconds max (reduced from 30)
+          const checkDimensions = () => {
+            attempts++;
+            if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+              resolve();
+            } else if (attempts >= maxAttempts) {
+              reject(new Error(`Video ${video.id} codec not supported by browser`));
+            } else {
+              setTimeout(checkDimensions, 100);
+            }
+          };
+          checkDimensions();
+        });
         
-        videoEl.addEventListener('loadeddata', onLoadedData);
-        videoEl.addEventListener('error', onError);
-        videoEl.load();
-      });
-      
-      // Always wait for valid dimensions (browser may report readyState >= 2 before videoWidth/Height are set)
-      await new Promise<void>((resolve, reject) => {
-        let attempts = 0;
-        const maxAttempts = 300; // 30 seconds max
-        const checkDimensions = () => {
-          attempts++;
-          if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
-            resolve();
-          } else if (attempts >= maxAttempts) {
-            reject(new Error(`Video ${video.id} has invalid dimensions or could not be decoded. Try re-uploading or use a different format (e.g. MP4).`));
-          } else {
-            setTimeout(checkDimensions, 100);
-          }
-        };
-        checkDimensions();
-      });
-      
-      loadedVideos.push(videoEl);
+        loadedVideos.push(videoEl);
+      } catch (error) {
+        // Video couldn't be decoded by browser - log and skip for client-side preview
+        // Server-side FFmpeg export will still work
+        console.warn(`⚠️ Video ${video.id} skipped for preview (codec issue):`, error);
+        skippedVideos.push(video.id);
+        // Continue to next video instead of failing entire export
+      }
     }
     
-    if (loadedVideos.length === 0) {
+    // Track if we need to skip client-side rendering due to codec issues
+    const hasCodecIssues = loadedVideos.length === 0 && skippedVideos.length > 0;
+    
+    // If ALL videos were skipped due to codec issues, show info and skip to server-side export
+    if (hasCodecIssues) {
+      console.log('⚠️ Browser cannot decode video codecs - using server-side FFmpeg export');
+    }
+    
+    if (loadedVideos.length === 0 && skippedVideos.length === 0) {
       const elapsedTime = Date.now() - startTime;
       const remainingTime = Math.max(0, minDisplayTime - elapsedTime);
       if (remainingTime > 0) {
