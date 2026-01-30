@@ -267,7 +267,16 @@ app.post('/api/download-video', async (req, res) => {
         return res.status(200).json({ url: `/downloads/${fileName}` });
       } catch (err) {
         console.error('Apify video download error:', err);
-        console.log('Falling back to local yt-dlp...');
+        // In production, don't fall back to yt-dlp for YouTube - it will fail due to bot detection
+        if (process.env.NODE_ENV === 'production') {
+          const errorMsg = err?.message || 'Apify download failed';
+          return res.status(500).json({
+            error: 'YouTube download failed via Apify. ' + errorMsg,
+            details: 'All Apify actors failed. This may be due to YouTube rate limiting or the video being unavailable. Try again later or use a different video.',
+            code: 'APIFY_YOUTUBE_FAILED',
+          });
+        }
+        console.log('Falling back to local yt-dlp (development only)...');
       }
     }
 
@@ -278,7 +287,16 @@ app.post('/api/download-video', async (req, res) => {
         return res.status(200).json({ url: `/downloads/${fileName}` });
       } catch (err) {
         console.error('Apify Instagram download error:', err);
-        console.log('Falling back to local yt-dlp for Instagram...');
+        // In production, don't fall back to yt-dlp for Instagram - it requires login cookies
+        if (process.env.NODE_ENV === 'production') {
+          const errorMsg = err?.message || 'Apify download failed';
+          return res.status(500).json({
+            error: 'Instagram download failed. ' + errorMsg,
+            details: 'Instagram requires authentication. The video may be private or Instagram is blocking the request.',
+            code: 'APIFY_INSTAGRAM_FAILED',
+          });
+        }
+        console.log('Falling back to local yt-dlp for Instagram (development only)...');
       }
     }
 
