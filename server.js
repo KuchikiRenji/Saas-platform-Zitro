@@ -195,6 +195,12 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.disable('x-powered-by');
+// COOP/COEP so SharedArrayBuffer is available (FFmpeg.wasm / Video Clipping)
+app.use((_req, res, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+  next();
+});
 app.use(express.json({ limit: '2mb' }));
 
 const downloadsDir = join(__dirname, 'downloads');
