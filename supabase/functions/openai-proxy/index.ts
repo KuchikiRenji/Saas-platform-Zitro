@@ -5,7 +5,7 @@ import { jsonResponse } from '../_shared/http.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-openai-path',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
 const action = 'OPEN_PRICING'
@@ -62,9 +62,10 @@ serve(async (req) => {
     
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData()
-      const path = req.headers.get('x-openai-path') || '/audio/transcriptions'
+      const pathFromForm = formData.get('_openai_path')
+      const path = (typeof pathFromForm === 'string' ? pathFromForm : null) || '/audio/transcriptions'
       if (!allowedPaths.has(path)) return jsonResponse({ error: 'Invalid OpenAI path' }, 400, corsHeaders)
-      
+      formData.delete('_openai_path')
       const response = await fetch(`https://api.openai.com/v1${path}`, {
         method: 'POST',
         headers: {

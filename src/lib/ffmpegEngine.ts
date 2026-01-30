@@ -1,6 +1,6 @@
 // Import FFmpeg directly from installed packages (no CDN, no CORS issues!)
 import { FFmpeg } from '@ffmpeg/ffmpeg';
-import { toBlobURL, fetchFile } from '@ffmpeg/util';
+import { fetchFile } from '@ffmpeg/util';
 
 type FFmpegProgressCallback = (progress: number) => void;
 type FFmpegLogCallback = (message: string) => void;
@@ -52,12 +52,12 @@ const FORMAT_SETTINGS: Record<ExportFormat, FormatConfig> = {
   gif: { mimeType: 'image/gif', extension: 'gif', codec: 'gif' },
 };
 
-// Project's FFmpeg WASM files: public/ffmpeg/umd (ffmpeg-core.js, ffmpeg-core.wasm).
-// Served at /ffmpeg/umd in dev; use Vite base URL so it works when app is under a subpath.
+// Use ESM build (UMD causes "failed to import ffmpeg-core.js" in worker). public/ffmpeg/esm.
 const getFFmpegCoreBaseURL = (): string => {
   const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
-  const path = base.endsWith('/') ? `${base}ffmpeg/umd` : `${base}/ffmpeg/umd`;
-  return path.replace(/\/+/g, '/');
+  const path = base.endsWith('/') ? `${base}ffmpeg/esm` : `${base}/ffmpeg/esm`;
+  const normalized = path.replace(/\/+/g, '/');
+  return normalized.endsWith('/') ? normalized.slice(0, -1) : normalized;
 };
 const FFMPEG_CORE_BASE_URL = getFFmpegCoreBaseURL();
 const DEFAULT_AUDIO_BITRATE = 128000;
@@ -130,20 +130,12 @@ class FFmpegEngine {
 
       console.log('🔄 Loading FFmpeg core files from local public directory...');
 
-      // Use toBlobURL to convert files to blob URLs (required for Worker)
-      console.log('📥 Fetching core file...');
-      const coreURL = await toBlobURL(
-        `${window.location.origin}${FFMPEG_CORE_BASE_URL}/ffmpeg-core.js`,
-        'text/javascript'
-      );
-      console.log('✅ Core file fetched');
-
-      console.log('📥 Fetching WASM file (this is 32MB, may take a moment)...');
-      const wasmURL = await toBlobURL(
-        `${window.location.origin}${FFMPEG_CORE_BASE_URL}/ffmpeg-core.wasm`,
-        'application/wasm'
-      );
-      console.log('✅ WASM file fetched');
+      const base = `${window.location.origin}${FFMPEG_CORE_BASE_URL}`;
+      // Use same-origin URLs so the worker can resolve ESM imports (blob URLs break import resolution)
+      const coreURL = `${base}/ffmpeg-core.js`;
+      const wasmURL = `${base}/ffmpeg-core.wasm`;
+      console.log('📥 Core URL:', coreURL);
+      console.log('📥 WASM URL:', wasmURL);
 
       console.log('⏰ Starting FFmpeg.load() at:', new Date().toISOString());
       console.log('⏳ Initializing FFmpeg core (may take 30-90 seconds)...');

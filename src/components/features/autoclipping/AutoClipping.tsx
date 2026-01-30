@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ArrowLeft, ChevronRight, Upload, Scissors, Play, Pause, Volume2, VolumeX, Maximize2, CheckCircle } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Upload, Scissors, Play, Pause, Volume2, VolumeX, Maximize2, CheckCircle, AlertCircle, Download } from 'lucide-react';
 import { TikTokIcon, InstagramIcon, YouTubeIcon } from '../../shared/SocialIcons';
 import { ASSETS } from '../../../constants/assets';
 import { useTranslation } from '../../../hooks/useTranslation';
@@ -144,8 +144,20 @@ export const AutoClipping = ({ onBack }: AutoClippingProps) => {
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center">
           <div className="text-center">
             <div className="w-20 h-20 rounded-full border-4 border-blue-500/30 border-t-blue-500 animate-spin mx-auto mb-6" />
-            <h2 className="text-2xl font-bold text-white mb-2">{t('autoclipping.analyzing')}</h2>
-            <p className="text-zinc-400 mb-4">{t('autoclipping.findingMoments')} ({state.analysisProgress}%)</p>
+            {state.isDownloading ? (
+              <>
+                <h2 className="text-2xl font-bold text-white mb-2 flex items-center justify-center gap-2">
+                  <Download size={24} />
+                  Downloading video...
+                </h2>
+                <p className="text-zinc-400 mb-4">This may take a moment depending on video size</p>
+              </>
+            ) : (
+              <>
+                <h2 className="text-2xl font-bold text-white mb-2">{t('autoclipping.analyzing')}</h2>
+                <p className="text-zinc-400 mb-4">{t('autoclipping.findingMoments')} ({state.analysisProgress}%)</p>
+              </>
+            )}
             <div className="w-64 h-2 bg-zinc-800 rounded-full overflow-hidden mx-auto">
               <div
                 className="h-full bg-blue-500 transition-all duration-300"
@@ -243,10 +255,19 @@ export const AutoClipping = ({ onBack }: AutoClippingProps) => {
                 <input
                   type="text"
                   value={state.videoLink}
-                  onChange={(e) => updateState({ videoLink: e.target.value })}
+                  onChange={(e) => updateState({ videoLink: e.target.value, downloadError: null })}
                   placeholder={ASSETS.BASE_URLS.YOUTUBE_WATCH}
                   className="w-full px-4 py-3 bg-zinc-900 border border-white/10 rounded-lg text-white placeholder-zinc-600 focus:outline-none focus:border-blue-500 transition-colors"
                 />
+                {state.downloadError && (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg flex items-start gap-2">
+                    <AlertCircle size={16} className="text-red-400 mt-0.5 flex-shrink-0" />
+                    <div className="flex-1">
+                      <p className="text-red-400 text-sm font-medium">Download failed</p>
+                      <p className="text-red-300/80 text-xs mt-1">{state.downloadError}</p>
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="flex justify-end mt-8">
                 <button
