@@ -33,11 +33,13 @@ function normalizeColorToFFmpeg(color) {
 
 /**
  * Build FFmpeg drawbox color with alpha (0xRRGGBBAA)
- * Opacity is 0-1; result is always exactly 10 chars for FFmpeg
+ * Opacity: 0-1 or 0-100 (if > 1 we treat as percentage). Result is always 0x + 8 hex digits.
  */
 function buildDrawboxColor(rgbColor, opacity) {
   const rgb = normalizeColorToFFmpeg(rgbColor); // 0xRRGGBB
-  const alphaNum = Math.min(255, Math.max(0, Math.round(Number(opacity) * 255)));
+  const raw = Number(opacity);
+  const normalized = raw > 1 ? Math.min(100, Math.max(0, raw)) / 100 : Math.max(0, Math.min(1, raw));
+  const alphaNum = Math.min(255, Math.max(0, Math.round(normalized * 255)));
   const alphaHex = alphaNum.toString(16).padStart(2, '0').slice(-2); // exactly 2 hex digits
   return `${rgb}${alphaHex}`;
 }
@@ -76,9 +78,10 @@ export function buildCaptionFilters(videos, clipDurations, outputWidth, outputHe
       // Build caption text filter
       const fontSize = Math.round((caption.format?.fontSize || 20) * (outputWidth / 1080));
       const fontColor = normalizeColorToFFmpeg(caption.format?.color || '#FFFFFF');
+      // backgroundOpacity from UI is 0-100; buildDrawboxColor accepts 0-1 or 0-100
       const captionBoxColor = buildDrawboxColor(
         caption.format?.backgroundColor || '#000000',
-        caption.format?.backgroundOpacity ?? 0.7
+        caption.format?.backgroundOpacity ?? 70
       );
 
       // Escape text for FFmpeg

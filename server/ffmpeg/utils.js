@@ -75,22 +75,20 @@ export function escapeFFmpegText(text) {
 }
 
 /**
- * Convert hex color to FFmpeg format with alpha support
+ * Convert hex color to FFmpeg format with alpha support (0xRRGGBBAA).
+ * Alpha 0-1 or 0-100 (if > 1 treated as %). Output always 0x + exactly 8 hex digits.
  */
 export function hexToFFmpegColor(hex, alpha = 1) {
-  // Remove # if present
-  hex = hex.replace('#', '');
-
-  // Parse RGB values
-  const r = parseInt(hex.substr(0, 2), 16);
-  const g = parseInt(hex.substr(2, 2), 16);
-  const b = parseInt(hex.substr(4, 2), 16);
-  const a = Math.round(alpha * 255);
-
-  // FFmpeg uses BGR format
+  if (hex == null || typeof hex !== 'string') return '0x000000ff';
+  hex = hex.replace('#', '').replace(/[^0-9a-fA-F]/g, '').slice(0, 6).padStart(6, '0');
+  const r = parseInt(hex.substr(0, 2), 16) || 0;
+  const g = parseInt(hex.substr(2, 2), 16) || 0;
+  const b = parseInt(hex.substr(4, 2), 16) || 0;
+  const raw = Number(alpha);
+  const normalized = raw > 1 ? Math.min(100, Math.max(0, raw)) / 100 : Math.max(0, Math.min(1, raw));
+  const a = Math.min(255, Math.max(0, Math.round(normalized * 255)));
   const bgr = ((b << 16) | (g << 8) | r).toString(16).padStart(6, '0');
-  const alphaHex = a.toString(16).padStart(2, '0');
-
+  const alphaHex = a.toString(16).padStart(2, '0').slice(-2);
   return `0x${bgr}${alphaHex}`;
 }
 
