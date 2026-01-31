@@ -2,6 +2,7 @@
  * FFmpeg Filter Builders
  * Modular functions to build FFmpeg filter chains
  */
+import { getFontPath } from './utils.js';
 
 /**
  * Sanitize any color to FFmpeg drawbox format: 0xRRGGBBAA (exactly 8 hex digits).
@@ -108,22 +109,17 @@ export function buildCaptionFilters(videos, clipDurations, outputWidth, outputHe
         .replace(/\[/g, "\\[")
         .replace(/\]/g, "\\]");
 
-      // Build drawtext filter with background box (color must be 0xRRGGBBAA)
+      // Use fontfile (path) so Alpine/FFmpeg finds the font; font=Arial Bold is not available on Linux
+      const fontFamily = caption.format?.fontFamily || 'Arial';
+      const fontPath = getFontPath(fontFamily, !!caption.format?.bold, !!caption.format?.italic);
       let captionFilter = `drawbox=x=(w-text_w)/2-10:y=${yPos - fontSize - 10}:w=text_w+20:h=text_h+20:` +
         `color=${captionBoxColor}:t=fill:enable='between(t,${startTime},${endTime})',` +
         `drawtext=text='${escapedText}':` +
+        `fontfile='${fontPath}':` +
         `fontsize=${fontSize}:` +
         `fontcolor=${fontColor}:` +
         `x=(w-text_w)/2:` +
         `y=${yPos - fontSize / 2}`;
-
-      // Add bold/italic if specified
-      if (caption.format?.bold) {
-        captionFilter += ':font=Arial Bold';
-      }
-      if (caption.format?.italic) {
-        captionFilter += ':font=Arial Italic';
-      }
 
       // Add animation if specified
       if (caption.animation === 'fade') {
@@ -218,12 +214,13 @@ export function buildOverlayFilters(overlays, outputWidth, outputHeight, totalDu
             .replace(/\[/g, "\\[")
             .replace(/\]/g, "\\]");
 
+          const lowerThirdFontPath = getFontPath('Arial', true, false);
           filters.push(
             `drawtext=text='${escapedTitle}':` +
+            `fontfile='${lowerThirdFontPath}':` +
             `x=50:y=${barY + 20}:` +
             `fontsize=28:` +
             `fontcolor=${textColor}:` +
-            `font=Arial Bold:` +
             `enable='between(t,${startTime},${endTime})'`
           );
         }

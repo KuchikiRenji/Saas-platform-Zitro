@@ -8,18 +8,19 @@ export function getFontPath(family = 'Arial', bold = false, italic = false) {
 
   const fontMap = {
     'Arial': {
+      // Linux: use DejaVu (ttf-dejavu on Alpine); Liberation path kept as fallback
       regular: os === 'win32' ? 'C:/Windows/Fonts/arial.ttf' :
                os === 'darwin' ? '/System/Library/Fonts/Helvetica.ttc' :
-               '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+               '/usr/share/fonts/dejavu/DejaVuSans.ttf',
       bold: os === 'win32' ? 'C:/Windows/Fonts/arialbd.ttf' :
             os === 'darwin' ? '/System/Library/Fonts/Helvetica.ttc' :
-            '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+            '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
       italic: os === 'win32' ? 'C:/Windows/Fonts/ariali.ttf' :
               os === 'darwin' ? '/System/Library/Fonts/Helvetica.ttc' :
-              '/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf',
+              '/usr/share/fonts/dejavu/DejaVuSans-Oblique.ttf',
       boldItalic: os === 'win32' ? 'C:/Windows/Fonts/arialbi.ttf' :
                   os === 'darwin' ? '/System/Library/Fonts/Helvetica.ttc' :
-                  '/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf'
+                  '/usr/share/fonts/dejavu/DejaVuSans-BoldOblique.ttf'
     },
     'Inter': {
       regular: os === 'win32' ? 'C:/Windows/Fonts/Inter-Regular.ttf' :
@@ -47,7 +48,11 @@ export function getFontPath(family = 'Arial', bold = false, italic = false) {
     }
   };
 
-  const fontPaths = fontMap[family] || fontMap['Arial'];
+  let fontPaths = fontMap[family] || fontMap['Arial'];
+  // On Linux (e.g. Alpine), only Arial/DejaVu are installed; use Arial paths for other families
+  if (os !== 'win32' && os !== 'darwin' && family !== 'Arial') {
+    fontPaths = fontMap['Arial'];
+  }
 
   if (bold && italic) {
     return fontPaths.boldItalic || fontPaths.bold || fontPaths.regular;

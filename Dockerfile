@@ -1,7 +1,7 @@
 # ---------- Builder ----------
   FROM node:20-alpine AS builder
 
-  RUN apk add --no-cache ffmpeg python3 py3-pip \
+  RUN apk add --no-cache ffmpeg python3 py3-pip fontconfig ttf-dejavu \
     && pip3 install --break-system-packages yt-dlp
   
   WORKDIR /app
@@ -19,7 +19,7 @@
   # ---------- Runtime ----------
   FROM node:20-alpine
   
-  RUN apk add --no-cache ffmpeg python3 py3-pip \
+  RUN apk add --no-cache ffmpeg python3 py3-pip fontconfig ttf-dejavu \
     && pip3 install --break-system-packages yt-dlp
   
   WORKDIR /app
