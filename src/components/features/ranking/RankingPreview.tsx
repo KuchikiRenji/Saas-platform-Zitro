@@ -512,8 +512,8 @@ export const RankingPreview = ({
           } catch {
             // Ignore
           }
-        });
-      };
+        }
+      });
       fileUrlsRef.current = {};
     };
   }, []);
