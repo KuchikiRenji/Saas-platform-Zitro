@@ -4,6 +4,18 @@
  */
 
 /**
+ * Sanitize any color to FFmpeg drawbox format: 0xRRGGBBAA (exactly 8 hex digits).
+ * Call this on every color before using in a drawbox filter to avoid "Invalid 0xRRGGBB[AA] color string".
+ */
+export function sanitizeDrawboxColor(value) {
+  if (value == null || value === '') return '0x000000ff';
+  const hex = String(value).replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 8);
+  const rgb = hex.slice(0, 6).padStart(6, '0');
+  const alpha = hex.length > 6 ? hex.slice(6, 8).padStart(2, '0') : 'ff';
+  return '0x' + rgb + alpha;
+}
+
+/**
  * Normalize color string to FFmpeg format (0xRRGGBB)
  * Handles: #RRGGBB, RRGGBB, 0xRRGGBB, malformed values
  */
@@ -84,10 +96,10 @@ export function buildCaptionFilters(videos, clipDurations, outputWidth, outputHe
       const fontSize = Math.round((caption.format?.fontSize || 20) * (outputWidth / 1080));
       const fontColor = normalizeColorToFFmpeg(caption.format?.color || '#FFFFFF');
       // backgroundOpacity from UI is 0-100; buildDrawboxColor accepts 0-1 or 0-100
-      const captionBoxColor = buildDrawboxColor(
+      const captionBoxColor = sanitizeDrawboxColor(buildDrawboxColor(
         caption.format?.backgroundColor || '#000000',
         caption.format?.backgroundOpacity ?? 70
-      );
+      ));
 
       // Escape text for FFmpeg
       const escapedText = caption.text
@@ -188,7 +200,7 @@ export function buildOverlayFilters(overlays, outputWidth, outputHeight, totalDu
       case 'lower-third': {
         const barHeight = 80;
         const barY = outputHeight - 150;
-        const bgColor = buildDrawboxColor(overlay.style?.backgroundColor || '#000000', 0.5); // 0x80 = 128/255
+        const bgColor = sanitizeDrawboxColor(buildDrawboxColor(overlay.style?.backgroundColor || '#000000', 0.5));
         const textColor = normalizeColorToFFmpeg(overlay.style?.color || '#FFFFFF');
 
         // Background bar

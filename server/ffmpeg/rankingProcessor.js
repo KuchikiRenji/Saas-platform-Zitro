@@ -14,7 +14,8 @@ import {
   buildCaptionFilters,
   buildOverlayFilters,
   buildTransitionChain,
-  buildAudioFilters
+  buildAudioFilters,
+  sanitizeDrawboxColor
 } from './filters.js';
 
 /**
@@ -234,8 +235,8 @@ export async function processRankingVideo(req, res, options = {}) {
         const endTime = accumulatedTime + clipDuration;
         const rank = i + 1;
 
-        // Background box
-        const boxColor = hexToFFmpegColor(color);
+        // Background box (sanitize so FFmpeg never gets invalid 0xRRGGBB[AA])
+        const boxColor = sanitizeDrawboxColor(hexToFFmpegColor(color));
         rankingFilters.push(
           `drawbox=x=${x}:y=${y}:w=${size}:h=${size}:` +
           `color=${boxColor}:t=fill:` +
