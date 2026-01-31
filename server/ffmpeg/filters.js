@@ -110,16 +110,17 @@ export function buildCaptionFilters(videos, clipDurations, outputWidth, outputHe
         .replace(/\]/g, "\\]");
 
       // Use fontfile (path) so Alpine/FFmpeg finds the font; font=Arial Bold is not available on Linux
+      // Use drawtext box=1 instead of a separate drawbox: drawbox cannot use text_w/text_h (they exist only in drawtext)
       const fontFamily = caption.format?.fontFamily || 'Arial';
       const fontPath = getFontPath(fontFamily, !!caption.format?.bold, !!caption.format?.italic);
-      let captionFilter = `drawbox=x=(w-text_w)/2-10:y=${yPos - fontSize - 10}:w=text_w+20:h=text_h+20:` +
-        `color=${captionBoxColor}:t=fill:enable='between(t,${startTime},${endTime})',` +
-        `drawtext=text='${escapedText}':` +
+      const boxPad = 10;
+      let captionFilter = `drawtext=text='${escapedText}':` +
         `fontfile='${fontPath}':` +
         `fontsize=${fontSize}:` +
         `fontcolor=${fontColor}:` +
         `x=(w-text_w)/2:` +
-        `y=${yPos - fontSize / 2}`;
+        `y=${yPos - fontSize / 2}:` +
+        `box=1:boxcolor=${captionBoxColor}:boxborderw=${boxPad}`;
 
       // Add animation if specified
       if (caption.animation === 'fade') {
