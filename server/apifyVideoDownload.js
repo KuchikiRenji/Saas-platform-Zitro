@@ -1,7 +1,7 @@
 /**
  * Download video via Apify public video-download Actors. Uses APIFY_TOKEN only; no local yt-dlp.
- * Prefer bytepulse and boztek first (no extra cost); then mraxes/frederikhbb (may require rent or cookies).
- * USE_VIDEO_DOWNLOAD_ACTOR: 1 | bytepulse | boztek | mraxes | frederikhbb | epctex.
+ * Try mraxes first (most stable/fast for YouTube); then boztek, bytepulse, frederikhbb.
+ * USE_VIDEO_DOWNLOAD_ACTOR: 1 | mraxes | boztek | bytepulse | frederikhbb | epctex.
  * For YouTube URLs only. Reads from run dataset (direct MP4 URL) or run key-value store (binary MP4, e.g. boztek).
  */
 import { ApifyClient } from 'apify-client';
@@ -179,7 +179,7 @@ export async function downloadViaApifyVideoActor(videoUrl, safeId, downloadsDir,
   }
 
   const choice = (actorChoice || '1').trim().toLowerCase();
-  const primaryKey = choice === '1' ? 'bytepulse' : choice;
+  const primaryKey = choice === '1' ? 'mraxes' : choice;
   const client = new ApifyClient({ token });
 
   const actorsToTry = [primaryKey, ...FALLBACK_ACTOR_KEYS.filter((k) => k !== primaryKey)];
