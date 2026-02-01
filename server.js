@@ -195,6 +195,19 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.disable('x-powered-by');
+// Reject invalid percent-encoded paths to avoid URIError (e.g. /%c0) crashing the server
+app.use((req, res, next) => {
+  const pathPart = (req.url || '').split('?')[0];
+  try {
+    decodeURIComponent(pathPart);
+  } catch (e) {
+    if (e instanceof URIError) {
+      return res.status(400).setHeader('Content-Type', 'text/plain').send('Bad Request: invalid path encoding');
+    }
+    throw e;
+  }
+  next();
+});
 // COOP/COEP so SharedArrayBuffer is available (FFmpeg.wasm / Video Clipping)
 app.use((_req, res, next) => {
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
@@ -1146,6 +1159,14 @@ app.use(express.static(join(__dirname, 'dist'), {
 
 app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));
+});
+
+// Catch URIError from path decoding (e.g. "Failed to decode param '/%c0'") and return 400
+app.use((err, _req, res, next) => {
+  if (err instanceof URIError || (err && err.message && String(err.message).includes('Failed to decode param'))) {
+    return res.status(400).setHeader('Content-Type', 'text/plain').send('Bad Request: invalid path encoding');
+  }
+  next(err);
 });
 
 const server = app.listen(PORT, '0.0.0.0');
