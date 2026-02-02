@@ -77,5 +77,9 @@ export async function downloadTikTokViaYtDlpOnly(urlStr, safeId, downloadsDir, p
       if (found) return { fileName: found };
     }
   }
-  throw new Error(lastStderr || 'TikTok download via yt-dlp failed');
+  const impersonateUnavailable = /impersonate target .* is not available/i.test(lastStderr);
+  const msg = impersonateUnavailable
+    ? 'TikTok: curl-impersonate is not available. On Railway, unset TIKTOK_USE_IMPERSONATE (or set to false) in Variables, or use a Dockerfile that includes curl-impersonate.'
+    : (lastStderr || 'TikTok download via yt-dlp failed');
+  throw new Error(msg);
 }

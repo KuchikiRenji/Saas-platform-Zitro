@@ -3,7 +3,6 @@ import { FileValidationResult } from './types';
 const MAX_FILE_SIZE = 500 * 1024 * 1024;
 const ALLOWED_VIDEO_FORMATS = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-msvideo'];
 const ALLOWED_AUDIO_FORMATS = ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4'];
-const MAX_VIDEO_DURATION = 600;
 const MIN_RESOLUTION = 720;
 const MIN_DURATION = 2;
 
@@ -47,15 +46,7 @@ export const validateVideoFile = async (
     const fileDurationSeconds = isFiniteAndValid ? rawSeconds : 0;
     const durationSeconds = useServerDuration ? serverDuration : fileDurationSeconds;
 
-    if (durationSeconds > MAX_VIDEO_DURATION) {
-      return {
-        valid: false,
-        error: `Video duration exceeds maximum allowed duration of ${MAX_VIDEO_DURATION} seconds`,
-      };
-    }
-
-    const effectiveDuration =
-      durationSeconds > 0 ? durationSeconds : MAX_VIDEO_DURATION;
+    const effectiveDuration = durationSeconds > 0 ? durationSeconds : 86400;
     const metadataWithDuration = { ...metadata, duration: effectiveDuration };
 
     const warnings: string[] = [];
@@ -69,7 +60,7 @@ export const validateVideoFile = async (
     }
 
     if (!useServerDuration && durationSeconds <= 0) {
-      warnings.push('Could not detect duration from file. Ensure your clip is under 10 minutes.');
+      warnings.push('Could not detect duration from file.');
     }
 
     return {

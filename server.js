@@ -248,16 +248,17 @@ function isApifyStorageUrl(url) {
   return u.includes('api.apify.com') || u.includes('storage.apify.com') || u.includes('apify.com/v2/');
 }
 
-// Download remote video. YouTube: Railway orchestrator only — start Apify actor, poll, return download URL. Fallback to yt-dlp on CDN 403. TikTok/Instagram: local yt-dlp or Apify.
+// Download remote video. Architecture: POST { url or urls: [url] } → Apify (RESIDENTIAL on Railway) → Poll run → Dataset/Key-Value → Return { url, title?, duration? }.
 app.post('/api/download-video', async (req, res) => {
   try {
-    const { url } = req.body || {};
+    const body = req.body || {};
+    const urlOrFirst = body.url ?? (Array.isArray(body.urls) ? body.urls[0] : undefined);
 
-    if (typeof url !== 'string' || !url.trim()) {
-      return res.status(400).json({ error: 'Missing or invalid URL' });
+    if (typeof urlOrFirst !== 'string' || !urlOrFirst.trim()) {
+      return res.status(400).json({ error: 'Missing or invalid URL. Send { url: "..." } or { urls: ["..."] }.' });
     }
 
-    const urlStr = url.trim();
+    const urlStr = urlOrFirst.trim();
     const videoIdFromUrl = urlStr.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/)?.[1] ?? '';
     console.log(`[download-video] Step 1 — POST body received: url="${urlStr}" videoId=${videoIdFromUrl || '(none)'}`);
 
@@ -312,7 +313,7 @@ app.post('/api/download-video', async (req, res) => {
     if (apifyToken && isYouTube) {
       try {
         console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
-        console.log('📥 YouTube: starting Apify actor (thenetaji/youtube-video-downloader-advanced)...');
+        console.log('📥 YouTube: starting Apify actor (thenetaji/youtube-video-downloader)...');
         const result = await downloadYouTubeViaApifyOnly(urlStr, apifyToken);
         const fileName = `${safeId}.mp4`;
         const localPath = join(downloadsDir, fileName);
@@ -332,14 +333,12 @@ app.post('/api/download-video', async (req, res) => {
         await pipeline(Readable.fromWeb(body), createWriteStream(localPath));
         console.log('✅ YouTube: Apify run succeeded; file saved, returning local URL.');
         const payload = { url: `/downloads/${fileName}` };
-        if (result.duration != null && Number.isFinite(result.duration)) {
-          payload.duration = result.duration;
-        }
+        if (result.title != null && typeof result.title === 'string') payload.title = result.title;
+        if (result.duration != null && Number.isFinite(result.duration)) payload.duration = result.duration;
         return res.status(200).json(payload);
       } catch (err) {
-        const is403 = err?.message?.includes('403');
-        if (is403 && ytDlpAvailableEarly) {
-          console.warn('YouTube Apify CDN returned 403 (datacenter IP may be blocked). Falling back to yt-dlp.');
+        if (ytDlpAvailableEarly) {
+          console.warn('YouTube (Apify) failed, falling back to yt-dlp:', err?.message || err);
           youtubeApifyFetchFailed = true;
         } else {
           console.error('YouTube (Apify) failed:', err?.message || err);
@@ -394,19 +393,22 @@ app.post('/api/download-video', async (req, res) => {
     }
 
     // Local yt-dlp: TikTok, Instagram fallback only. YouTube is handled by Apify only (no yt-dlp on Railway).
-    const runYtDlp = (format, extractorArgs = null) =>
+    const runYtDlp = (format, extractorArgs = null, opts = {}) =>
       new Promise((resolve, reject) => {
+        const { skipProxy = false } = opts;
         const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, urlStr];
         const cookiesPath = join(__dirname, 'cookies.txt');
         const ytCookiesPath = join(__dirname, 'youtube_cookies.txt');
         if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
         else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
-        let proxyUrl = process.env.PROXY_URL?.replace(/\s+/g, '').trim();
-        if (proxyUrl) {
-          proxyUrl = proxyUrl.replace(/^["']|["']$/g, '');
-          if (proxyUrl) args.push('--proxy', proxyUrl);
+        if (!skipProxy) {
+          let proxyUrl = process.env.PROXY_URL?.replace(/\s+/g, '').trim();
+          if (proxyUrl) {
+            proxyUrl = proxyUrl.replace(/^["']|["']$/g, '');
+            if (proxyUrl) args.push('--proxy', proxyUrl);
+          }
         }
-        const useTikTokImpersonate = process.env.TIKTOK_USE_IMPERSONATE !== 'false' && process.env.TIKTOK_USE_IMPERSONATE !== '0';
+        const useTikTokImpersonate = /^(true|1|yes)$/i.test(String(process.env.TIKTOK_USE_IMPERSONATE ?? '').trim());
         if (isTikTok && useTikTokImpersonate) args.push('--impersonate', 'chrome');
         const child = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
         let stderr = '';
@@ -450,15 +452,31 @@ app.post('/api/download-video', async (req, res) => {
       }
       lastStderr = result.stderr || '';
       if (result.code === 0) break;
+      const is407ProxyAuth = hasProxy && /407|Proxy Authentication Required/i.test(lastStderr);
+      if (is407ProxyAuth) {
+        console.warn('yt-dlp failed with 407 Proxy Authentication Required. Retrying without proxy.');
+        try {
+          result = await runYtDlp(format, extractorArgs, { skipProxy: true });
+          lastStderr = result.stderr || '';
+          if (result.code === 0) break;
+        } catch (_) {
+          lastStderr = result?.stderr || lastStderr;
+        }
+      }
+      if (result.code === 0) break;
       if (i < ytDlpAttempts.length - 1) {
         console.warn(`❌ yt-dlp attempt ${i + 1} failed, trying next...`, lastStderr?.slice(0, 200));
       } else {
         const details = lastStderr || 'No error output from yt-dlp';
         const isInstagram = lowerUrl.includes('instagram.com');
         const needsLogin = /login required|rate-limit|cookies|authentication/i.test(details);
-        const friendlyError = isInstagram && needsLogin
-          ? 'Instagram requires login. Add cookies.txt (from a logged-in Instagram session) to the project root, or upload the video file manually.'
-          : 'Video download failed';
+        const is407Proxy = /407|Proxy Authentication Required/i.test(details);
+        let friendlyError = 'Video download failed';
+        if (isInstagram && needsLogin) {
+          friendlyError = 'Instagram requires login. Add cookies.txt (from a logged-in Instagram session) to the project root, or upload the video file manually.';
+        } else if (is407Proxy && hasProxy) {
+          friendlyError = 'Proxy requires authentication. Set PROXY_URL with credentials (e.g. http://user:pass@host:port) or unset PROXY_URL to try without proxy.';
+        }
         return res.status(500).json({
           error: friendlyError,
           details,
