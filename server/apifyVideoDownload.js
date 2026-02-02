@@ -61,6 +61,53 @@ function getDownloadUrlFromItem(item) {
   return null;
 }
 
+/** Parse YouTube API ISO 8601 duration (e.g. PT5S, PT3M11S, PT1H2M3S) to seconds. */
+function parseIso8601Duration(str) {
+  if (typeof str !== 'string' || !str.startsWith('PT')) return null;
+  const match = str.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!match) return null;
+  const [, h, m, s] = match;
+  const hours = parseInt(h || '0', 10);
+  const minutes = parseInt(m || '0', 10);
+  const seconds = parseInt(s || '0', 10);
+  const total = hours * 3600 + minutes * 60 + seconds;
+  return Number.isFinite(total) && total >= 0 && total <= 86400 ? total : null;
+}
+
+/** Extract exact playback duration in seconds from actor dataset item. yt-dlp (numeric) or YouTube API (ISO 8601 string). */
+function getPlaybackDurationFromItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  const raw =
+    item.videoInfo?.duration ??
+    item.videoInfo?.lengthSeconds ??
+    item.videoDetails?.lengthSeconds ??
+    item.videoDetails?.duration ??
+    item.duration ??
+    item.lengthSeconds ??
+    item.length_seconds;
+  if (raw == null) return null;
+  if (typeof raw === 'string' && raw.startsWith('PT')) {
+    const sec = parseIso8601Duration(raw);
+    if (sec != null) return sec;
+  }
+  const sec = Number(raw);
+  if (!Number.isFinite(sec) || sec < 0 || sec > 86400) return null;
+  return sec;
+}
+
+/** Extract YouTube video ID from URL for logging. */
+function getVideoIdFromUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  try {
+    const u = new URL(url);
+    const v = u.searchParams.get('v');
+    if (v) return v;
+    const path = u.pathname.replace(/^\/+/, '');
+    if (u.hostname.includes('youtu.be') && path) return path.split('/')[0].split('?')[0];
+  } catch (_) {}
+  return '';
+}
+
 /**
  * YouTube download via Apify only (orchestrator pattern).
  * Railway: validate input, start actor run, poll until done, fetch dataset items, return download URL + metadata.
@@ -78,6 +125,8 @@ export async function downloadYouTubeViaApifyOnly(videoUrl, token, options = {})
     throw new Error('APIFY_TOKEN is required for YouTube');
   }
   const trimmedUrl = videoUrl.trim();
+  const idForLog = getVideoIdFromUrl(trimmedUrl) || '(none)';
+  console.log(`[download-video] Step 2 — Apify called with: url="${trimmedUrl}" videoId=${idForLog}`);
   const fromEnv = process.env.YOUTUBE_PROXY_GROUPS
     ? process.env.YOUTUBE_PROXY_GROUPS.split(',').map((g) => g.trim()).filter(Boolean)
     : [];
@@ -85,8 +134,9 @@ export async function downloadYouTubeViaApifyOnly(videoUrl, token, options = {})
   const quality = options.quality ?? 'best';
 
   const client = new ApifyClient({ token });
+  // Actor expects "urls" (not startUrls); see https://apify.com/thenetaji/youtube-video-downloader-advanced/input
   const input = {
-    startUrls: [{ url: trimmedUrl }],
+    urls: [{ url: trimmedUrl }],
     location: 'US',
     quality,
     proxy: {
@@ -125,8 +175,23 @@ export async function downloadYouTubeViaApifyOnly(videoUrl, token, options = {})
     throw new Error('YouTube actor did not return a download URL. Dataset may use a different schema.');
   }
 
+  const durationSeconds = getPlaybackDurationFromItem(first);
+  const videoId = getVideoIdFromUrl(trimmedUrl) || first?.videoInfo?.id || first?.id || '';
+  const idLabel = videoId ? ` (id: ${videoId})` : '';
+  if (durationSeconds != null) {
+    const m = Math.floor(durationSeconds / 60);
+    const s = Math.round(durationSeconds % 60);
+    const mmss = m > 0 ? `${m}m ${s}s` : `${s}s`;
+    console.log(`📐 VIDEO duration: ${durationSeconds}s (${mmss})${idLabel}`);
+  } else {
+    const topKeys = Object.keys(first || {}).filter((k) => !k.startsWith('_'));
+    const viKeys = first?.videoInfo && typeof first.videoInfo === 'object' ? Object.keys(first.videoInfo) : [];
+    console.log(`📐 VIDEO duration: (not in item)${idLabel} — top-level keys:`, topKeys.join(', ') || 'none', viKeys.length ? `; videoInfo keys: ${viKeys.join(', ')}` : '');
+  }
+
   return {
     downloadUrl,
+    duration: durationSeconds ?? undefined,
     metadata: first,
     runId: run.id,
     datasetId: datasetId || '',

@@ -249,8 +249,12 @@ app.post('/api/download-video', async (req, res) => {
       return res.status(400).json({ error: 'Missing or invalid URL' });
     }
 
+    const urlStr = url.trim();
+    const videoIdFromUrl = urlStr.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/)?.[1] ?? '';
+    console.log(`[download-video] Step 1 — POST body received: url="${urlStr}" videoId=${videoIdFromUrl || '(none)'}`);
+
     const allowedHosts = ['tiktok.com', 'instagram.com', 'youtube.com', 'youtu.be'];
-    const lowerUrl = url.toLowerCase();
+    const lowerUrl = urlStr.toLowerCase();
     const isAllowed = allowedHosts.some((host) => lowerUrl.includes(host));
     if (!isAllowed) {
       return res.status(400).json({ error: 'Unsupported video host' });
@@ -277,8 +281,9 @@ app.post('/api/download-video', async (req, res) => {
     // YouTube: Railway orchestrator + Apify only. No yt-dlp, no proxy, no cookies on Railway.
     if (apifyToken && isYouTube) {
       try {
+        console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
         console.log('📥 YouTube: starting Apify actor (thenetaji/youtube-video-downloader-advanced)...');
-        const result = await downloadYouTubeViaApifyOnly(url, apifyToken);
+        const result = await downloadYouTubeViaApifyOnly(urlStr, apifyToken);
         // Fetch Apify download URL and save to downloadsDir so client can GET /downloads/xxx (same-origin).
         const fileName = `${safeId}.mp4`;
         const localPath = join(downloadsDir, fileName);
@@ -290,7 +295,11 @@ app.post('/api/download-video', async (req, res) => {
         if (!body) throw new Error('Empty response from Apify download URL');
         await pipeline(Readable.fromWeb(body), createWriteStream(localPath));
         console.log('✅ YouTube: Apify run succeeded; file saved, returning local URL.');
-        return res.status(200).json({ url: `/downloads/${fileName}` });
+        const payload = { url: `/downloads/${fileName}` };
+        if (result.duration != null && Number.isFinite(result.duration)) {
+          payload.duration = result.duration;
+        }
+        return res.status(200).json(payload);
       } catch (err) {
         console.error('YouTube (Apify) failed:', err?.message || err);
         return res.status(500).json({
@@ -301,9 +310,9 @@ app.post('/api/download-video', async (req, res) => {
     }
 
     if (apifyToken && isInstagram) {
-      console.log('📥 Downloading Instagram via Apify instagram-scraper:', url);
+      console.log('📥 Downloading Instagram via Apify instagram-scraper:', urlStr);
       try {
-        const { fileName } = await downloadViaApifyInstagram(url, safeId, downloadsDir, apifyToken);
+        const { fileName } = await downloadViaApifyInstagram(urlStr, safeId, downloadsDir, apifyToken);
         return res.status(200).json({ url: `/downloads/${fileName}` });
       } catch (err) {
         console.error('Apify Instagram download error:', err);
@@ -345,7 +354,7 @@ app.post('/api/download-video', async (req, res) => {
     // Local yt-dlp: TikTok, Instagram fallback only. YouTube is handled by Apify only (no yt-dlp on Railway).
     const runYtDlp = (format, extractorArgs = null) =>
       new Promise((resolve, reject) => {
-        const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
+        const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, urlStr];
         const cookiesPath = join(__dirname, 'cookies.txt');
         const ytCookiesPath = join(__dirname, 'youtube_cookies.txt');
         if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
@@ -379,7 +388,7 @@ app.post('/api/download-video', async (req, res) => {
     };
 
     const hasProxy = !!(process.env.PROXY_URL?.replace(/\s+/g, '').trim().replace(/^["']|["']$/g, ''));
-    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', url, '| Proxy:', hasProxy ? 'yes' : 'no');
+    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', urlStr, '| Proxy:', hasProxy ? 'yes' : 'no');
 
     const ytDlpAttempts = [['bv*+ba/b', null], ['best[height<=1080]', null]];
 

@@ -88,8 +88,12 @@ export default defineConfig(({ mode }) => {
                   return;
                 }
 
+                const urlStr = (url as string).trim();
+                const videoIdFromUrl = urlStr.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/)?.[1] ?? '';
+                console.log(`[download-video] Step 1 — POST body received: url="${urlStr}" videoId=${videoIdFromUrl || '(none)'}`);
+
                 const allowedHosts = ['tiktok.com', 'instagram.com', 'youtube.com', 'youtu.be'];
-                const lowerUrl = url.toLowerCase();
+                const lowerUrl = urlStr.toLowerCase();
                 const isAllowed = allowedHosts.some((host) => lowerUrl.includes(host));
 
                 if (!isAllowed) {
@@ -124,7 +128,7 @@ export default defineConfig(({ mode }) => {
                   }
                   const runOne = (format: string, extractorArgs: string | null = null) =>
                     new Promise<{ code: number; stderr: string }>((resolve, reject) => {
-                      const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
+                      const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, urlStr];
                       const cookiesPath = join(currentDir, 'cookies.txt');
                       const ytCookiesPath = join(currentDir, 'youtube_cookies.txt');
                       if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
@@ -177,8 +181,9 @@ export default defineConfig(({ mode }) => {
                   if (apifyToken && isYouTube) {
                     try {
                       const { downloadYouTubeViaApifyOnly } = await import('./server/apifyVideoDownload.js');
+                      console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
                       console.log('📥 YouTube: starting Apify actor...');
-                      const result = await downloadYouTubeViaApifyOnly(url, apifyToken);
+                      const result = await downloadYouTubeViaApifyOnly(urlStr, apifyToken);
                       const fileName = `${safeId}.mp4`;
                       const localPath = join(downloadsDir, fileName);
                       const fileRes = await fetch(result.downloadUrl, { signal: AbortSignal.timeout(120_000) });
@@ -190,7 +195,11 @@ export default defineConfig(({ mode }) => {
                       if (!res.headersSent) {
                         res.statusCode = 200;
                         res.setHeader('Content-Type', 'application/json');
-                        res.end(JSON.stringify({ url: `/downloads/${fileName}` }));
+                        const payload = { url: `/downloads/${fileName}` };
+                        if (result.duration != null && Number.isFinite(result.duration)) {
+                          payload.duration = result.duration;
+                        }
+                        res.end(JSON.stringify(payload));
                       }
                       return;
                     } catch (e) {
@@ -221,7 +230,7 @@ export default defineConfig(({ mode }) => {
                   if (apifyToken && isInstagram) {
                     try {
                       const { downloadViaApifyInstagram } = await import('./server/apifyInstagramDownload.js');
-                      const { fileName } = await downloadViaApifyInstagram(url, safeId, downloadsDir, apifyToken);
+                      const { fileName } = await downloadViaApifyInstagram(urlStr, safeId, downloadsDir, apifyToken);
                       if (!res.headersSent) {
                         res.statusCode = 200;
                         res.setHeader('Content-Type', 'application/json');

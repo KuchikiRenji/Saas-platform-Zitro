@@ -41,6 +41,7 @@ export const VideoItem = ({
 }: VideoItemProps) => {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const linkInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
@@ -63,12 +64,12 @@ export const VideoItem = ({
     onUpdate(video.id, { type: 'link', link });
   };
 
-  const handleFileSelect = async (file: File) => {
+  const handleFileSelect = async (file: File, serverDuration?: number) => {
     setValidationError(null);
     setValidationWarnings([]);
     setIsDownloading(false);
 
-    const validation = await validateVideoFile(file);
+    const validation = await validateVideoFile(file, serverDuration != null ? { serverDuration } : undefined);
 
     if (!validation.valid) {
       setValidationError(validation.error || 'Invalid video file');
@@ -92,25 +93,35 @@ export const VideoItem = ({
   };
 
   const handleProcessLink = async () => {
-    if (!video.link || !video.link.trim()) return;
+    // Use current input value so we never send a stale URL (parent state can lag after paste/type).
+    const urlToUse = (linkInputRef.current?.value ?? video.link ?? '').trim();
+    if (!urlToUse) return;
 
     // Re-validate before sending to backend
-    const validation = validateVideoURL(video.link);
+    const validation = validateVideoURL(urlToUse);
     if (!validation.valid) {
       setValidationError(validation.error || 'Invalid URL');
       return;
+    }
+
+    // Sync state so parent and UI stay correct
+    if (urlToUse !== (video.link ?? '')) {
+      onUpdate(video.id, { type: 'link', link: urlToUse });
     }
 
     try {
       setIsDownloading(true);
       setValidationError(null);
 
+      const videoIdLog = urlToUse.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/)?.[1] ?? '';
+      console.log('[download-video] Step 0 — Frontend sending: url="' + urlToUse + '" videoId=' + (videoIdLog || '(none)'));
+
       const response = await fetch('/api/download-video', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ url: video.link }),
+        body: JSON.stringify({ url: urlToUse }),
       });
 
       if (!response.ok) {
@@ -122,7 +133,7 @@ export const VideoItem = ({
         throw new Error(detail ? `${message}. ${detail}` : message);
       }
 
-      const data: { url?: string } = await response.json();
+      const data: { url?: string; duration?: number } = await response.json();
       if (!data.url) {
         throw new Error('Download did not return a video URL');
       }
@@ -138,7 +149,12 @@ export const VideoItem = ({
       const fileName = 'video_from_link.mp4';
       const mp4File = new File([blob], fileName, { type: 'video/mp4' });
 
-      await handleFileSelect(mp4File);
+      // Use exact playback duration from server when available (Apify/yt-dlp).
+      const serverDuration =
+        typeof data.duration === 'number' && Number.isFinite(data.duration)
+          ? data.duration
+          : undefined;
+      await handleFileSelect(mp4File, serverDuration);
     } catch (error) {
       console.error('Error processing video link:', error);
       setIsDownloading(false);

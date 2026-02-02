@@ -7,7 +7,15 @@ const MAX_VIDEO_DURATION = 600;
 const MIN_RESOLUTION = 720;
 const MIN_DURATION = 2;
 
-export const validateVideoFile = async (file: File): Promise<FileValidationResult> => {
+export interface ValidateVideoFileOptions {
+  /** Exact playback duration in seconds from server (e.g. Apify/yt-dlp). When set, used instead of file metadata for duration checks and UI. */
+  serverDuration?: number;
+}
+
+export const validateVideoFile = async (
+  file: File,
+  options?: ValidateVideoFileOptions
+): Promise<FileValidationResult> => {
   if (file.size > MAX_FILE_SIZE) {
     return {
       valid: false,
@@ -22,17 +30,23 @@ export const validateVideoFile = async (file: File): Promise<FileValidationResul
     };
   }
 
+  const serverDuration = options?.serverDuration;
+  const useServerDuration =
+    typeof serverDuration === 'number' &&
+    Number.isFinite(serverDuration) &&
+    serverDuration >= 0 &&
+    serverDuration <= 86400;
+
   try {
     const metadata = await getVideoMetadata(file);
 
-    // Browsers can report Infinity, NaN, or huge values for duration (e.g. MP4s from
-    // URL downloads). Only treat duration as known when it's finite and reasonable.
+    // Prefer exact playback time from server when available; otherwise use file metadata.
     const rawSeconds = Number(metadata.duration);
     const isFiniteAndValid =
-      Number.isFinite(rawSeconds) && rawSeconds >= 0 && rawSeconds <= 86400; // cap 24h
-    const durationSeconds = isFiniteAndValid ? rawSeconds : 0;
+      Number.isFinite(rawSeconds) && rawSeconds >= 0 && rawSeconds <= 86400;
+    const fileDurationSeconds = isFiniteAndValid ? rawSeconds : 0;
+    const durationSeconds = useServerDuration ? serverDuration : fileDurationSeconds;
 
-    // Reject only when we're confident the video is over the limit (reasonable range).
     if (durationSeconds > MAX_VIDEO_DURATION) {
       return {
         valid: false,
@@ -40,8 +54,6 @@ export const validateVideoFile = async (file: File): Promise<FileValidationResul
       };
     }
 
-    // Use duration when known; otherwise fallback so trim/clip UI works (avoids
-    // rejecting downloads where metadata reports Infinity or wrong values).
     const effectiveDuration =
       durationSeconds > 0 ? durationSeconds : MAX_VIDEO_DURATION;
     const metadataWithDuration = { ...metadata, duration: effectiveDuration };
@@ -56,7 +68,7 @@ export const validateVideoFile = async (file: File): Promise<FileValidationResul
       warnings.push('Video is very short. Consider using longer clips for better results.');
     }
 
-    if (durationSeconds <= 0) {
+    if (!useServerDuration && durationSeconds <= 0) {
       warnings.push('Could not detect duration from file. Ensure your clip is under 10 minutes.');
     }
 
