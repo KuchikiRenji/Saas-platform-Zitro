@@ -11,6 +11,7 @@ import { processRankingVideo } from './server/ffmpeg/rankingProcessor.js';
 import { processSplitScreenVideo } from './server/ffmpeg/splitScreenProcessor.js';
 import { downloadYouTubeViaApifyOnly, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
 import { downloadViaApifyInstagram } from './server/apifyInstagramDownload.js';
+import { downloadTikTokViaYtDlpOnly } from './server/ytDlpTikTokDownload.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -269,6 +270,20 @@ app.post('/api/download-video', async (req, res) => {
     const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
     const isInstagram = lowerUrl.includes('instagram.com');
     const isTikTok = lowerUrl.includes('tiktok.com');
+
+    // TikTok: use only yt-dlp (dedicated function; existing code unchanged).
+    if (isTikTok) {
+      try {
+        const result = await downloadTikTokViaYtDlpOnly(urlStr, safeId, downloadsDir, __dirname);
+        return res.status(200).json({ url: `/downloads/${result.fileName}` });
+      } catch (err) {
+        console.error('TikTok (yt-dlp only) failed:', err?.message || err);
+        return res.status(500).json({
+          error: err?.message || 'TikTok download failed',
+          code: 'TIKTOK_YTDLP_FAILED',
+        });
+      }
+    }
 
     // In production, YouTube requires APIFY_TOKEN (set in Railway Variables; .env is not uploaded).
     if (process.env.NODE_ENV === 'production' && isYouTube && !apifyToken) {
