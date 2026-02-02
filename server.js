@@ -241,7 +241,14 @@ app.get('/health', (_req, res) => {
 // Serve downloaded videos
 app.use('/downloads', express.static(downloadsDir));
 
-// Download remote video. YouTube: Railway orchestrator only — start Apify actor, poll, return download URL. No yt-dlp on Railway. TikTok/Instagram: local yt-dlp or Apify.
+/** True if URL is Apify key-value store or dataset storage (requires Authorization: Bearer token). */
+function isApifyStorageUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const u = url.toLowerCase();
+  return u.includes('api.apify.com') || u.includes('storage.apify.com') || u.includes('apify.com/v2/');
+}
+
+// Download remote video. YouTube: Railway orchestrator only — start Apify actor, poll, return download URL. Fallback to yt-dlp on CDN 403. TikTok/Instagram: local yt-dlp or Apify.
 app.post('/api/download-video', async (req, res) => {
   try {
     const { url } = req.body || {};
@@ -270,6 +277,7 @@ app.post('/api/download-video', async (req, res) => {
     const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
     const isInstagram = lowerUrl.includes('instagram.com');
     const isTikTok = lowerUrl.includes('tiktok.com');
+    let youtubeApifyFetchFailed = false;
 
     // TikTok: use only yt-dlp (dedicated function; existing code unchanged).
     if (isTikTok) {
@@ -285,6 +293,13 @@ app.post('/api/download-video', async (req, res) => {
       }
     }
 
+    // yt-dlp availability (used for YouTube Apify 403 fallback)
+    const venvYtDlpEarly = platform() === 'win32'
+      ? join(__dirname, 'public', 'venv', 'Scripts', 'yt-dlp.exe')
+      : join(__dirname, 'public', 'venv', 'bin', 'yt-dlp');
+    const ytDlpPathsEarly = [venvYtDlpEarly, '/usr/bin/yt-dlp', '/usr/local/bin/yt-dlp'];
+    const ytDlpAvailableEarly = ytDlpPathsEarly.some((p) => existsSync(p));
+
     // In production, YouTube requires APIFY_TOKEN (set in Railway Variables; .env is not uploaded).
     if (process.env.NODE_ENV === 'production' && isYouTube && !apifyToken) {
       return res.status(503).json({
@@ -293,16 +308,22 @@ app.post('/api/download-video', async (req, res) => {
       });
     }
 
-    // YouTube: Railway orchestrator + Apify only. No yt-dlp, no proxy, no cookies on Railway.
+    // YouTube: Apify first; send Authorization for Apify storage URLs. On CDN 403, fall back to yt-dlp if available.
     if (apifyToken && isYouTube) {
       try {
         console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
         console.log('📥 YouTube: starting Apify actor (thenetaji/youtube-video-downloader-advanced)...');
         const result = await downloadYouTubeViaApifyOnly(urlStr, apifyToken);
-        // Fetch Apify download URL and save to downloadsDir so client can GET /downloads/xxx (same-origin).
         const fileName = `${safeId}.mp4`;
         const localPath = join(downloadsDir, fileName);
-        const fileRes = await fetch(result.downloadUrl, { signal: AbortSignal.timeout(120_000) });
+        const fetchOpts = { signal: AbortSignal.timeout(120_000) };
+        if (apifyToken && isApifyStorageUrl(result.downloadUrl)) {
+          fetchOpts.headers = { Authorization: `Bearer ${apifyToken}` };
+        }
+        let fileRes = await fetch(result.downloadUrl, fetchOpts);
+        if (!fileRes.ok && fileRes.status === 403 && apifyToken && !fetchOpts.headers?.Authorization) {
+          fileRes = await fetch(result.downloadUrl, { ...fetchOpts, headers: { Authorization: `Bearer ${apifyToken}` } });
+        }
         if (!fileRes.ok) {
           throw new Error(`Failed to fetch video from Apify CDN: HTTP ${fileRes.status}`);
         }
@@ -316,15 +337,21 @@ app.post('/api/download-video', async (req, res) => {
         }
         return res.status(200).json(payload);
       } catch (err) {
-        console.error('YouTube (Apify) failed:', err?.message || err);
-        return res.status(500).json({
-          error: err?.message || 'YouTube download failed',
-          code: 'YOUTUBE_APIFY_FAILED',
-        });
+        const is403 = err?.message?.includes('403');
+        if (is403 && ytDlpAvailableEarly) {
+          console.warn('YouTube Apify CDN returned 403 (datacenter IP may be blocked). Falling back to yt-dlp.');
+          youtubeApifyFetchFailed = true;
+        } else {
+          console.error('YouTube (Apify) failed:', err?.message || err);
+          return res.status(500).json({
+            error: err?.message || 'YouTube download failed',
+            code: 'YOUTUBE_APIFY_FAILED',
+          });
+        }
       }
     }
 
-    if (apifyToken && isInstagram) {
+    if (!youtubeApifyFetchFailed && apifyToken && isInstagram) {
       console.log('📥 Downloading Instagram via Apify instagram-scraper:', urlStr);
       try {
         const { fileName } = await downloadViaApifyInstagram(urlStr, safeId, downloadsDir, apifyToken);
