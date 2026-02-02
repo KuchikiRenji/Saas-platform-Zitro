@@ -1,6 +1,7 @@
 /**
- * YouTube: thenetaji/youtube-video-downloader-advanced → stream URLs / format info → yt-dlp → final local video.
- * getYouTubeStreamInfoFromApify runs the actor and returns direct stream URLs when available; server passes them to yt-dlp.
+ * YouTube: Railway Orchestrator + Apify YouTube Actor only.
+ * Railway does NOT run yt-dlp or touch YouTube. It starts the Apify actor, waits for results, returns metadata + download URL.
+ * Apify handles: yt-dlp, proxy, fingerprinting, retries. Proxy strategy: DATACENTER first; switch to RESIDENTIAL inside Apify if needed.
  */
 import { ApifyClient } from 'apify-client';
 import { createWriteStream, writeFileSync } from 'node:fs';
@@ -8,6 +9,9 @@ import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 
 const THENETAJI_ACTOR_ID = 'thenetaji/youtube-video-downloader-advanced';
+
+/** Proxy groups: start with DATACENTER; use RESIDENTIAL if YouTube blocks. Switching is done in Apify input, not Railway. */
+const DEFAULT_PROXY_GROUPS = ['DATACENTER'];
 
 function isYouTubeUrl(url) {
   if (!url || typeof url !== 'string') return false;
@@ -21,10 +25,10 @@ function isDirectMediaUrl(url) {
   return !/youtube\.com\/watch|youtu\.be\//.test(u);
 }
 
-/** Pick best direct stream URL from actor item: prefer merged, then video, then any direct URL. */
-function getStreamUrlFromItem(item) {
+/** Pick best direct download URL from actor dataset item. thenetaji actor returns videoInfo.formats[].url and videoInfo.adaptiveFormats[].url. */
+function getDownloadUrlFromItem(item) {
   if (!item || typeof item !== 'object') return null;
-  const candidates = [
+  const flatCandidates = [
     item.mergedDownloadUrl,
     item.merged_download_url,
     item.downloadUrl,
@@ -36,63 +40,97 @@ function getStreamUrlFromItem(item) {
     item.direct_url,
     item.url,
   ].filter(Boolean);
-  for (const u of candidates) {
+  for (const u of flatCandidates) {
     if (isDirectMediaUrl(u)) return u;
+  }
+  const vi = item.videoInfo;
+  if (vi && typeof vi === 'object') {
+    const formats = vi.formats;
+    if (Array.isArray(formats)) {
+      for (const f of formats) {
+        if (f && f.url && isDirectMediaUrl(f.url)) return f.url;
+      }
+    }
+    const adaptive = vi.adaptiveFormats;
+    if (Array.isArray(adaptive)) {
+      for (const f of adaptive) {
+        if (f && f.url && isDirectMediaUrl(f.url)) return f.url;
+      }
+    }
   }
   return null;
 }
 
 /**
- * Run thenetaji/youtube-video-downloader-advanced and return stream URLs / format info for yt-dlp.
- * Flow: Apify actor → stream URLs / metadata → caller passes to yt-dlp → final local video.
+ * YouTube download via Apify only (orchestrator pattern).
+ * Railway: validate input, start actor run, poll until done, fetch dataset items, return download URL + metadata.
+ * Apify: runs yt-dlp + proxy + fingerprinting; Railway never touches YouTube.
  * @param {string} videoUrl - YouTube URL
  * @param {string} token - APIFY_TOKEN
- * @returns {Promise<{ directStreamUrl: string | null, metadata: object, pageUrl: string }>}
+ * @param {{ proxyGroups?: string[], quality?: string }} [options] - proxyGroups: ['DATACENTER'] or ['RESIDENTIAL']; quality: 'best'
+ * @returns {Promise<{ downloadUrl: string, metadata: object, runId: string, datasetId: string }>}
  */
-export async function getYouTubeStreamInfoFromApify(videoUrl, token) {
+export async function downloadYouTubeViaApifyOnly(videoUrl, token, options = {}) {
   if (!isYouTubeUrl(videoUrl)) {
-    throw new Error('YouTube stream info is only supported for YouTube URLs');
+    throw new Error('YouTube download is only supported for YouTube URLs');
   }
   if (!token?.trim()) {
     throw new Error('APIFY_TOKEN is required for YouTube');
   }
   const trimmedUrl = videoUrl.trim();
+  const fromEnv = process.env.YOUTUBE_PROXY_GROUPS
+    ? process.env.YOUTUBE_PROXY_GROUPS.split(',').map((g) => g.trim()).filter(Boolean)
+    : [];
+  const proxyGroups = options.proxyGroups ?? (fromEnv.length ? fromEnv : DEFAULT_PROXY_GROUPS);
+  const quality = options.quality ?? 'best';
+
   const client = new ApifyClient({ token });
-  const input = { startUrls: [{ url: trimmedUrl }], location: 'US' };
+  const input = {
+    startUrls: [{ url: trimmedUrl }],
+    location: 'US',
+    quality,
+    proxy: {
+      useApifyProxy: true,
+      apifyProxyGroups: proxyGroups,
+    },
+  };
+
   const run = await client.actor(THENETAJI_ACTOR_ID).call(input);
+
   if (run.status !== 'SUCCEEDED') {
-    throw new Error(`YouTube (Apify) failed: run status ${run.status}. URL may be invalid or unavailable.`);
+    throw new Error(`YouTube (Apify) run failed: status ${run.status}. URL may be invalid or blocked. Try RESIDENTIAL proxy.`);
   }
-  const defaultDatasetId = run.defaultDatasetId;
-  let list = [];
-  if (defaultDatasetId) {
+
+  const datasetId = run.defaultDatasetId;
+  let items = [];
+  if (datasetId) {
     for (let attempt = 1; attempt <= 5; attempt++) {
-      const { items } = await client.dataset(defaultDatasetId).listItems();
-      list = items || [];
-      if (list.length > 0) break;
+      const { items: list } = await client.dataset(datasetId).listItems();
+      items = list || [];
+      if (items.length > 0) break;
       if (attempt < 5) await new Promise((r) => setTimeout(r, 2000 * attempt));
     }
   }
-  const first = list?.[0];
+
+  const first = items?.[0];
   if (first?.error) {
     throw new Error(first.error.message || first.error || 'YouTube actor returned an error');
   }
-  if (!list || list.length === 0) {
+  if (!items?.length) {
     throw new Error('YouTube actor returned no items; URL may be invalid or unavailable.');
   }
-  const directStreamUrl = getStreamUrlFromItem(first);
-  return { directStreamUrl, metadata: first || {}, pageUrl: trimmedUrl };
-}
 
-/**
- * Validate a YouTube URL via Apify (thenetaji) only. Kept for compatibility; prefer getYouTubeStreamInfoFromApify for the full flow.
- * @param {string} videoUrl - YouTube URL
- * @param {string} token - APIFY_TOKEN
- * @returns {Promise<{ valid: true }>}
- */
-export async function validateYouTubeViaApify(videoUrl, token) {
-  await getYouTubeStreamInfoFromApify(videoUrl, token);
-  return { valid: true };
+  const downloadUrl = getDownloadUrlFromItem(first);
+  if (!downloadUrl) {
+    throw new Error('YouTube actor did not return a download URL. Dataset may use a different schema.');
+  }
+
+  return {
+    downloadUrl,
+    metadata: first,
+    runId: run.id,
+    datasetId: datasetId || '',
+  };
 }
 
 function getDownloadUrl(item) {

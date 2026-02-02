@@ -25,12 +25,26 @@ export const validateVideoFile = async (file: File): Promise<FileValidationResul
   try {
     const metadata = await getVideoMetadata(file);
 
-    if (metadata.duration > MAX_VIDEO_DURATION) {
+    // Browsers can report Infinity, NaN, or huge values for duration (e.g. MP4s from
+    // URL downloads). Only treat duration as known when it's finite and reasonable.
+    const rawSeconds = Number(metadata.duration);
+    const isFiniteAndValid =
+      Number.isFinite(rawSeconds) && rawSeconds >= 0 && rawSeconds <= 86400; // cap 24h
+    const durationSeconds = isFiniteAndValid ? rawSeconds : 0;
+
+    // Reject only when we're confident the video is over the limit (reasonable range).
+    if (durationSeconds > MAX_VIDEO_DURATION) {
       return {
         valid: false,
         error: `Video duration exceeds maximum allowed duration of ${MAX_VIDEO_DURATION} seconds`,
       };
     }
+
+    // Use duration when known; otherwise fallback so trim/clip UI works (avoids
+    // rejecting downloads where metadata reports Infinity or wrong values).
+    const effectiveDuration =
+      durationSeconds > 0 ? durationSeconds : MAX_VIDEO_DURATION;
+    const metadataWithDuration = { ...metadata, duration: effectiveDuration };
 
     const warnings: string[] = [];
 
@@ -38,14 +52,18 @@ export const validateVideoFile = async (file: File): Promise<FileValidationResul
       warnings.push('Video resolution is low. For best quality, use videos with at least 720p resolution.');
     }
 
-    if (metadata.duration < MIN_DURATION) {
+    if (durationSeconds > 0 && durationSeconds < MIN_DURATION) {
       warnings.push('Video is very short. Consider using longer clips for better results.');
+    }
+
+    if (durationSeconds <= 0) {
+      warnings.push('Could not detect duration from file. Ensure your clip is under 10 minutes.');
     }
 
     return {
       valid: true,
       warnings: warnings.length > 0 ? warnings : undefined,
-      metadata,
+      metadata: metadataWithDuration,
     };
   } catch {
     return {

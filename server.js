@@ -1,13 +1,15 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { existsSync, mkdirSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync, unlinkSync, createWriteStream } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { platform } from 'node:os';
+import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
 import multer from 'multer';
 import { processRankingVideo } from './server/ffmpeg/rankingProcessor.js';
 import { processSplitScreenVideo } from './server/ffmpeg/splitScreenProcessor.js';
-import { getYouTubeStreamInfoFromApify, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
+import { downloadYouTubeViaApifyOnly, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
 import { downloadViaApifyInstagram } from './server/apifyInstagramDownload.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -238,7 +240,7 @@ app.get('/health', (_req, res) => {
 // Serve downloaded videos
 app.use('/downloads', express.static(downloadsDir));
 
-// Download remote video to MP4. YouTube: two-phase only — (1) validate via Apify thenetaji/youtube-video-downloader-advanced, (2) download locally with yt-dlp (cookies + full JS runtime). No Apify download, no Apify retries.
+// Download remote video. YouTube: Railway orchestrator only — start Apify actor, poll, return download URL. No yt-dlp on Railway. TikTok/Instagram: local yt-dlp or Apify.
 app.post('/api/download-video', async (req, res) => {
   try {
     const { url } = req.body || {};
@@ -262,6 +264,7 @@ app.post('/api/download-video', async (req, res) => {
     const apifyToken = process.env.APIFY_TOKEN?.trim();
     const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
     const isInstagram = lowerUrl.includes('instagram.com');
+    const isTikTok = lowerUrl.includes('tiktok.com');
 
     // In production, YouTube requires APIFY_TOKEN (set in Railway Variables; .env is not uploaded).
     if (process.env.NODE_ENV === 'production' && isYouTube && !apifyToken) {
@@ -271,23 +274,27 @@ app.post('/api/download-video', async (req, res) => {
       });
     }
 
-    // YouTube: Apify (thenetaji) → stream URLs / format info → yt-dlp → final local video.
-    let ytDlpUrl = url;
-    let youtubeUseDirectStream = false;
+    // YouTube: Railway orchestrator + Apify only. No yt-dlp, no proxy, no cookies on Railway.
     if (apifyToken && isYouTube) {
       try {
-        const streamInfo = await getYouTubeStreamInfoFromApify(url, apifyToken);
-        ytDlpUrl = streamInfo.directStreamUrl || streamInfo.pageUrl;
-        youtubeUseDirectStream = !!streamInfo.directStreamUrl;
-        console.log(
-          youtubeUseDirectStream
-            ? '✅ YouTube stream URL from Apify; downloading with yt-dlp (direct stream).'
-            : '✅ YouTube metadata from Apify; downloading with yt-dlp (page URL).'
-        );
+        console.log('📥 YouTube: starting Apify actor (thenetaji/youtube-video-downloader-advanced)...');
+        const result = await downloadYouTubeViaApifyOnly(url, apifyToken);
+        // Fetch Apify download URL and save to downloadsDir so client can GET /downloads/xxx (same-origin).
+        const fileName = `${safeId}.mp4`;
+        const localPath = join(downloadsDir, fileName);
+        const fileRes = await fetch(result.downloadUrl, { signal: AbortSignal.timeout(120_000) });
+        if (!fileRes.ok) {
+          throw new Error(`Failed to fetch video from Apify CDN: HTTP ${fileRes.status}`);
+        }
+        const body = fileRes.body;
+        if (!body) throw new Error('Empty response from Apify download URL');
+        await pipeline(Readable.fromWeb(body), createWriteStream(localPath));
+        console.log('✅ YouTube: Apify run succeeded; file saved, returning local URL.');
+        return res.status(200).json({ url: `/downloads/${fileName}` });
       } catch (err) {
         console.error('YouTube (Apify) failed:', err?.message || err);
-        return res.status(400).json({
-          error: err?.message || 'YouTube stream info failed',
+        return res.status(500).json({
+          error: err?.message || 'YouTube download failed',
           code: 'YOUTUBE_APIFY_FAILED',
         });
       }
@@ -320,11 +327,8 @@ app.post('/api/download-video', async (req, res) => {
     const ytDlpPaths = [venvYtDlp, '/usr/bin/yt-dlp', '/usr/local/bin/yt-dlp'];
     const ytDlpAvailable = ytDlpPaths.some((p) => existsSync(p));
     if (process.env.NODE_ENV === 'production' && !ytDlpAvailable) {
-      const hint = isYouTube
-        ? ' For YouTube, set APIFY_TOKEN (validation) and install yt-dlp (download). Download is local only after Apify validation.'
-        : ' TikTok/Instagram direct download is not available in this deployment (yt-dlp is not installed).';
       return res.status(503).json({
-        error: 'Video download is not available in this environment.' + hint,
+        error: 'Video download is not available in this environment. TikTok/Instagram require yt-dlp.',
         code: 'YT_DLP_NOT_INSTALLED',
       });
     }
@@ -338,26 +342,21 @@ app.post('/api/download-video', async (req, res) => {
       }
     }
 
-    // Local yt-dlp: URL is either direct stream from Apify (ytDlpUrl) or original url.
+    // Local yt-dlp: TikTok, Instagram fallback only. YouTube is handled by Apify only (no yt-dlp on Railway).
     const runYtDlp = (format, extractorArgs = null) =>
       new Promise((resolve, reject) => {
-        const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, ytDlpUrl];
-        if (isYouTube && !youtubeUseDirectStream) {
-          args.push('--js-runtimes', `node:${process.execPath}`);
-          args.push('--remote-components', 'ejs:github');
-          if (extractorArgs) args.push('--extractor-args', extractorArgs);
-        }
-        if (!youtubeUseDirectStream) {
-          const cookiesPath = join(__dirname, 'cookies.txt');
-          const ytCookiesPath = join(__dirname, 'youtube_cookies.txt');
-          if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
-          else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
-        }
+        const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
+        const cookiesPath = join(__dirname, 'cookies.txt');
+        const ytCookiesPath = join(__dirname, 'youtube_cookies.txt');
+        if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
+        else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
         let proxyUrl = process.env.PROXY_URL?.replace(/\s+/g, '').trim();
         if (proxyUrl) {
           proxyUrl = proxyUrl.replace(/^["']|["']$/g, '');
           if (proxyUrl) args.push('--proxy', proxyUrl);
         }
+        const useTikTokImpersonate = process.env.TIKTOK_USE_IMPERSONATE !== 'false' && process.env.TIKTOK_USE_IMPERSONATE !== '0';
+        if (isTikTok && useTikTokImpersonate) args.push('--impersonate', 'chrome');
         const child = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
         let stderr = '';
         child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
@@ -380,17 +379,9 @@ app.post('/api/download-video', async (req, res) => {
     };
 
     const hasProxy = !!(process.env.PROXY_URL?.replace(/\s+/g, '').trim().replace(/^["']|["']$/g, ''));
-    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', ytDlpUrl === url ? url : '(stream/page from Apify)', '| Proxy:', hasProxy ? 'yes' : 'no');
+    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', url, '| Proxy:', hasProxy ? 'yes' : 'no');
 
-    const ytDlpAttempts = youtubeUseDirectStream
-      ? [['best', null]]
-      : isYouTube
-        ? [
-            ['bv*+ba/b', 'youtube:player_client=web'],
-            ['bv*+ba/b', null],
-            ['best[height<=1080]', 'youtube:player_client=android'],
-          ]
-        : [['bv*+ba/b', null], ['best[height<=1080]', null]];
+    const ytDlpAttempts = [['bv*+ba/b', null], ['best[height<=1080]', null]];
 
     let lastStderr = '';
     for (let i = 0; i < ytDlpAttempts.length; i++) {
