@@ -126,6 +126,7 @@ export default defineConfig(({ mode }) => {
                       const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
                       if (isYouTube) {
                         args.push('--js-runtimes', `node:${process.execPath}`);
+                        args.push('--remote-components', 'ejs:github');
                         if (extractorArgs) args.push('--extractor-args', extractorArgs);
                       }
                       const cookiesPath = join(currentDir, 'cookies.txt');
