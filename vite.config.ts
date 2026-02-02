@@ -133,8 +133,11 @@ export default defineConfig(({ mode }) => {
                       const ytCookiesPath = join(currentDir, 'youtube_cookies.txt');
                       if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
                       else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
-                      const proxyUrl = (env.PROXY_URL || process.env.PROXY_URL)?.trim();
-                      if (proxyUrl) args.push('--proxy', proxyUrl);
+                      let proxyUrl = (env.PROXY_URL || process.env.PROXY_URL)?.replace(/\s+/g, '')?.trim();
+                      if (proxyUrl) {
+                        proxyUrl = proxyUrl.replace(/^["']|["']$/g, '');
+                        if (proxyUrl) args.push('--proxy', proxyUrl);
+                      }
                       const proc = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
                       let stderr = '';
                       proc.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
