@@ -345,6 +345,8 @@ app.post('/api/download-video', async (req, res) => {
         const ytCookiesPath = join(__dirname, 'youtube_cookies.txt');
         if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
         else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
+        const proxyUrl = process.env.PROXY_URL?.trim();
+        if (proxyUrl) args.push('--proxy', proxyUrl);
         const child = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
         let stderr = '';
         child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
