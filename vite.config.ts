@@ -188,7 +188,15 @@ export default defineConfig(({ mode }) => {
                       const result = await downloadYouTubeViaApifyOnly(urlStr, apifyToken);
                       const fileName = `${safeId}.mp4`;
                       const localPath = join(downloadsDir, fileName);
-                      const fileRes = await fetch(result.downloadUrl, { signal: AbortSignal.timeout(120_000) });
+                      const isApifyStorage = (u: string) => u && (u.includes('api.apify.com') || u.includes('storage.apify.com') || u.includes('apify.com/v2/'));
+                      const fetchOpts: RequestInit = { signal: AbortSignal.timeout(120_000) };
+                      if (apifyToken && isApifyStorage(result.downloadUrl)) {
+                        fetchOpts.headers = { Authorization: `Bearer ${apifyToken}` };
+                      }
+                      let fileRes = await fetch(result.downloadUrl, fetchOpts);
+                      if (!fileRes.ok && fileRes.status === 403 && apifyToken && !fetchOpts.headers) {
+                        fileRes = await fetch(result.downloadUrl, { ...fetchOpts, headers: { Authorization: `Bearer ${apifyToken}` } });
+                      }
                       if (!fileRes.ok) throw new Error(`Failed to fetch video from Apify CDN: HTTP ${fileRes.status}`);
                       const buf = await fileRes.arrayBuffer();
                       if (!buf.byteLength) throw new Error('Empty response from Apify download URL');
@@ -197,9 +205,10 @@ export default defineConfig(({ mode }) => {
                       if (!res.headersSent) {
                         res.statusCode = 200;
                         res.setHeader('Content-Type', 'application/json');
-                        const payload = { url: `/downloads/${fileName}` };
-                        if (result.duration != null && Number.isFinite(result.duration)) {
-                          payload.duration = result.duration;
+                        const payload: { url: string; duration?: number } = { url: `/downloads/${fileName}` };
+                        const duration = (result as { duration?: number }).duration;
+                        if (duration != null && Number.isFinite(duration)) {
+                          payload.duration = duration;
                         }
                         res.end(JSON.stringify(payload));
                       }
