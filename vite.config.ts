@@ -175,23 +175,26 @@ export default defineConfig(({ mode }) => {
                 };
 
                 (async () => {
+                  // YouTube: two-phase only — validate via Apify (thenetaji), then download locally with yt-dlp. No Apify download, no Apify retries.
                   if (apifyToken && isYouTube) {
                     try {
-                      const actorChoice = (env.USE_VIDEO_DOWNLOAD_ACTOR || process.env.USE_VIDEO_DOWNLOAD_ACTOR)?.trim() || '1';
-                      const { downloadViaApifyVideoActor } = await import('./server/apifyVideoDownload.js');
-                      const { fileName } = await downloadViaApifyVideoActor(url, safeId, downloadsDir, apifyToken, actorChoice);
+                      const { validateYouTubeViaApify } = await import('./server/apifyVideoDownload.js');
+                      await validateYouTubeViaApify(url, apifyToken);
+                    } catch (e) {
+                      console.error('YouTube validation (Apify) failed:', e);
                       if (!res.headersSent) {
-                        res.statusCode = 200;
+                        res.statusCode = 400;
                         res.setHeader('Content-Type', 'application/json');
-                        res.end(JSON.stringify({ url: `/downloads/${fileName}` }));
+                        res.end(JSON.stringify({
+                          error: e instanceof Error ? e.message : 'YouTube validation failed',
+                          code: 'YOUTUBE_VALIDATION_FAILED',
+                        }));
                       }
                       return;
-                    } catch (e) {
-                      console.error('Apify video download error (dev):', e);
-                      console.log('Falling back to local yt-dlp...');
                     }
+                    console.log('✅ YouTube validated via Apify; downloading locally with yt-dlp (cookies + JS runtime).');
                   } else if (isYouTube) {
-                    console.log('⚠️ Using local yt-dlp for YouTube (APIFY_TOKEN not set). Add APIFY_TOKEN to .env and restart.');
+                    console.log('⚠️ Using local yt-dlp for YouTube (APIFY_TOKEN not set). Add APIFY_TOKEN to .env for validation.');
                   }
 
                   if (apifyToken && isInstagram) {

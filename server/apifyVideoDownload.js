@@ -1,18 +1,60 @@
 /**
- * Download video via Apify public video-download Actors. Uses APIFY_TOKEN only; no local yt-dlp.
- * Try mraxes first (most stable/fast for YouTube); then boztek, bytepulse, frederikhbb.
- * USE_VIDEO_DOWNLOAD_ACTOR: 1 | mraxes | boztek | bytepulse | frederikhbb | epctex.
- * For YouTube URLs only. Reads from run dataset (direct MP4 URL) or run key-value store (binary MP4, e.g. boztek).
+ * YouTube: use thenetaji/youtube-video-downloader-advanced for metadata validation only. Never download via Apify.
+ * After validation succeeds, download is done locally with yt-dlp (two-phase pipeline, no Apify download retries).
+ * Other actors (downloadViaApifyVideoActor) remain for non-YouTube or legacy use; YouTube flow uses validate + yt-dlp only.
  */
 import { ApifyClient } from 'apify-client';
 import { createWriteStream, writeFileSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 
+const THENETAJI_ACTOR_ID = 'thenetaji/youtube-video-downloader-advanced';
+
 function isYouTubeUrl(url) {
   if (!url || typeof url !== 'string') return false;
   const u = url.toLowerCase();
   return u.includes('youtube.com') || u.includes('youtu.be');
+}
+
+/**
+ * Validate a YouTube URL via Apify (thenetaji/youtube-video-downloader-advanced) only. No video download via Apify.
+ * Run once; no retries with other actors. Throws if URL is invalid or actor run fails.
+ * @param {string} videoUrl - YouTube URL
+ * @param {string} token - APIFY_TOKEN
+ * @returns {Promise<{ valid: true }>}
+ */
+export async function validateYouTubeViaApify(videoUrl, token) {
+  if (!isYouTubeUrl(videoUrl)) {
+    throw new Error('YouTube validation is only supported for YouTube URLs');
+  }
+  if (!token?.trim()) {
+    throw new Error('APIFY_TOKEN is required for YouTube validation');
+  }
+  const trimmedUrl = videoUrl.trim();
+  const client = new ApifyClient({ token });
+  const input = { startUrls: [{ url: trimmedUrl }], location: 'US' };
+  const run = await client.actor(THENETAJI_ACTOR_ID).call(input);
+  if (run.status !== 'SUCCEEDED') {
+    throw new Error(`YouTube validation failed: Apify actor run status ${run.status}. URL may be invalid or unavailable.`);
+  }
+  const defaultDatasetId = run.defaultDatasetId;
+  if (defaultDatasetId) {
+    let list = [];
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const { items } = await client.dataset(defaultDatasetId).listItems();
+      list = items || [];
+      if (list.length > 0) break;
+      if (attempt < 5) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+    const first = list?.[0];
+    if (first?.error) {
+      throw new Error(first.error.message || first.error || 'YouTube validation returned an error');
+    }
+    if (!list || list.length === 0) {
+      throw new Error('YouTube validation returned no metadata; URL may be invalid or unavailable.');
+    }
+  }
+  return { valid: true };
 }
 
 function isDirectMediaUrl(url) {
@@ -38,6 +80,8 @@ function getDownloadUrl(item) {
 function getActorInput(actorKey, trimmedUrl, quality = '720') {
   const qualityNum = { best: '720', '1080': '1080', '720': '720', '480': '480', '360': '360' }[quality] || '720';
   switch (actorKey) {
+    case 'thenetaji':
+      return { actorId: THENETAJI_ACTOR_ID, input: { startUrls: [{ url: trimmedUrl }], location: 'US' } };
     case 'epctex':
       return { actorId: 'epctex/youtube-video-downloader', input: { startUrls: [{ url: trimmedUrl }], quality: qualityNum } };
     case 'mraxes': {
@@ -69,8 +113,8 @@ function getActorInput(actorKey, trimmedUrl, quality = '720') {
   }
 }
 
-// Try bytepulse and boztek first (no extra cost); then mraxes/frederikhbb (may require rent).
-const FALLBACK_ACTOR_KEYS = ['bytepulse', 'boztek', 'mraxes', 'frederikhbb'];
+// thenetaji first (free, pay-per-result); then bytepulse, boztek, mraxes, frederikhbb (mraxes may require rent).
+const FALLBACK_ACTOR_KEYS = ['thenetaji', 'bytepulse', 'boztek', 'mraxes', 'frederikhbb'];
 
 /**
  * Try to get video from run's default key-value store (e.g. boztek uploads MP4 to KV store).
@@ -170,7 +214,7 @@ async function tryOneActor(client, actorKey, videoUrl, safeId, downloadsDir) {
  * @param {string} safeId - Unique id for filename
  * @param {string} downloadsDir - Absolute path to downloads directory
  * @param {string} token - APIFY_TOKEN
- * @param {string} [actorChoice] - USE_VIDEO_DOWNLOAD_ACTOR: 1 | bytepulse | boztek | epctex | mraxes | frederikhbb
+ * @param {string} [actorChoice] - USE_VIDEO_DOWNLOAD_ACTOR: 1 | thenetaji | bytepulse | boztek | epctex | mraxes | frederikhbb
  * @returns {Promise<{ fileName: string }>}
  */
 export async function downloadViaApifyVideoActor(videoUrl, safeId, downloadsDir, token, actorChoice = '') {
@@ -179,7 +223,7 @@ export async function downloadViaApifyVideoActor(videoUrl, safeId, downloadsDir,
   }
 
   const choice = (actorChoice || '1').trim().toLowerCase();
-  const primaryKey = choice === '1' ? 'mraxes' : choice;
+  const primaryKey = choice === '1' ? 'thenetaji' : choice;
   const client = new ApifyClient({ token });
 
   const actorsToTry = [primaryKey, ...FALLBACK_ACTOR_KEYS.filter((k) => k !== primaryKey)];

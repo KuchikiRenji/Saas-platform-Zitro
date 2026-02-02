@@ -7,7 +7,7 @@ import { platform } from 'node:os';
 import multer from 'multer';
 import { processRankingVideo } from './server/ffmpeg/rankingProcessor.js';
 import { processSplitScreenVideo } from './server/ffmpeg/splitScreenProcessor.js';
-import { downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
+import { validateYouTubeViaApify, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
 import { downloadViaApifyInstagram } from './server/apifyInstagramDownload.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -238,8 +238,7 @@ app.get('/health', (_req, res) => {
 // Serve downloaded videos
 app.use('/downloads', express.static(downloadsDir));
 
-// Download remote video to MP4. If APIFY_TOKEN set and URL is YouTube → Apify public Actor (no local yt-dlp).
-// Else → local yt-dlp (TikTok/Instagram or when no token). USE_VIDEO_DOWNLOAD_ACTOR: 1 | bytepulse | boztek | epctex | mraxes | frederikhbb.
+// Download remote video to MP4. YouTube: two-phase only — (1) validate via Apify thenetaji/youtube-video-downloader-advanced, (2) download locally with yt-dlp (cookies + full JS runtime). No Apify download, no Apify retries.
 app.post('/api/download-video', async (req, res) => {
   try {
     const { url } = req.body || {};
@@ -272,25 +271,20 @@ app.post('/api/download-video', async (req, res) => {
       });
     }
 
+    // YouTube: two-phase pipeline — validate via Apify (thenetaji only), then download locally with yt-dlp. No Apify download, no Apify retries.
     if (apifyToken && isYouTube) {
-      const actorChoice = process.env.USE_VIDEO_DOWNLOAD_ACTOR?.trim() || '1';
-      console.log('📥 Downloading via Apify Actor (USE_VIDEO_DOWNLOAD_ACTOR=%s):', actorChoice, url);
       try {
-        const { fileName } = await downloadViaApifyVideoActor(url, safeId, downloadsDir, apifyToken, actorChoice);
-        return res.status(200).json({ url: `/downloads/${fileName}` });
+        await validateYouTubeViaApify(url, apifyToken);
       } catch (err) {
-        console.error('Apify video download error:', err);
-        // In production, don't fall back to yt-dlp for YouTube - it will fail due to bot detection
-        if (process.env.NODE_ENV === 'production') {
-          const errorMsg = err?.message || 'Apify download failed';
-          return res.status(500).json({
-            error: 'YouTube download failed via Apify. ' + errorMsg,
-            details: 'All Apify actors failed. This may be due to YouTube rate limiting or the video being unavailable. Try again later or use a different video.',
-            code: 'APIFY_YOUTUBE_FAILED',
-          });
-        }
-        console.log('Falling back to local yt-dlp (development only)...');
+        console.error('YouTube validation (Apify) failed:', err?.message || err);
+        const errorMsg = err?.message || 'YouTube validation failed';
+        return res.status(400).json({
+          error: errorMsg,
+          code: 'YOUTUBE_VALIDATION_FAILED',
+        });
       }
+      // Validation succeeded; fall through to local yt-dlp download (cookies + full JS runtime).
+      console.log('✅ YouTube validated via Apify; downloading locally with yt-dlp (cookies + JS runtime).');
     }
 
     if (apifyToken && isInstagram) {
@@ -321,7 +315,7 @@ app.post('/api/download-video', async (req, res) => {
     const ytDlpAvailable = ytDlpPaths.some((p) => existsSync(p));
     if (process.env.NODE_ENV === 'production' && !ytDlpAvailable) {
       const hint = isYouTube
-        ? ' For YouTube, set APIFY_TOKEN in your deployment (e.g. Railway variables).'
+        ? ' For YouTube, set APIFY_TOKEN (validation) and install yt-dlp (download). Download is local only after Apify validation.'
         : ' TikTok/Instagram direct download is not available in this deployment (yt-dlp is not installed).';
       return res.status(503).json({
         error: 'Video download is not available in this environment.' + hint,
@@ -338,6 +332,7 @@ app.post('/api/download-video', async (req, res) => {
       }
     }
 
+    // Local yt-dlp: for YouTube use browser cookies + full JS runtime (no Apify download).
     const runYtDlp = (format, extractorArgs = null) =>
       new Promise((resolve, reject) => {
         const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];

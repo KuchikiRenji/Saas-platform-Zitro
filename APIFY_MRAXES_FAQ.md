@@ -110,6 +110,62 @@ If the frontend shows:
 
 ---
 
+## Railway deploy logs: “Apify actor failed” / 403 / cookies
+
+If Railway logs show several Apify actors failing in sequence, they are usually **three separate issues**:
+
+### 1. `mraxes` – “You must rent a paid Actor…”
+
+**Log:**  
+`Apify actor mraxes failed: You must rent a paid Actor in order to run it after its free trial has expired. To rent this Actor, go to https://console.apify.com/actors/s41XL4a8c0YCo0Ihw`
+
+**Meaning:** The **mraxes** actor is paid/rental. Your Apify account has not rented it (or the trial ended).
+
+**Fix:** Rent the actor: open the link above (or Apify Console → mraxes “Youtube Video Download” → **API** → **Rent**). See “How to subscribe to mraxes” above.
+
+---
+
+### 2. `boztek` (or similar) – `HTTP Error 403: Forbidden` / `yt-dlp failed with exit code 1`
+
+**Log:**  
+`ERROR: unable to download video data: HTTP Error 403: Forbidden` and `Apify actor boztek failed: yt-dlp failed with exit code 1`
+
+**Meaning:** YouTube is **blocking** the download (403). The actor ran correctly, but when it tried to fetch the video stream, YouTube refused (bot detection, rate limit, or region/proxy). The actor may also log “No supported JavaScript runtime” or “SABR streaming” – those are known yt-dlp/YouTube limitations.
+
+**Fix:**  
+- Not something you can fix in your app. Try again later, or use **mraxes** (after renting) which uses residential proxies to reduce 403s.  
+- If you control the actor, updating yt-dlp and/or using a JS runtime can help; for third‑party Apify actors you depend on the maintainer.
+
+---
+
+### 3. `frederikhbb` – “YouTube account cookies are no longer valid” / “Sign in to confirm you’re not a bot”
+
+**Log:**  
+`WARNING: [youtube] The provided YouTube account cookies are no longer valid. They have likely been rotated...`  
+`ERROR: [youtube] FtBzf8VgSUU: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies...`
+
+**Meaning:** The **frederikhbb** actor uses YouTube **cookies** for auth. Those cookies are **invalid or rotated**, and YouTube is asking for sign-in (bot check). Your app does not provide cookies; the actor maintainer or Apify config does.
+
+**Fix:**  
+- You cannot fix this from your app. The actor (or Apify) would need fresh YouTube cookies.  
+- Prefer other actors (e.g. **mraxes** after rental, or **bytepulse**) that don’t rely on your cookies.
+
+---
+
+### Summary
+
+| Actor      | Error / log hint                         | Cause                    | What you can do                          |
+|-----------|-------------------------------------------|--------------------------|------------------------------------------|
+| **mraxes** | “You must rent a paid Actor…”            | Actor not rented         | Rent mraxes (API → Rent on actor page)   |
+| **boztek** (etc.) | `403 Forbidden`, `yt-dlp exit code 1` | YouTube blocking request | Retry later; use mraxes (rented) if available |
+| **frederikhbb** | “cookies no longer valid”, “Sign in…”  | Invalid/rotated cookies   | Use another actor; no fix in your code   |
+
+The app tries actors in order (e.g. bytepulse → boztek → mraxes → frederikhbb). When all fail, you see:  
+`Apify video download error: ... run failed: status FAILED`.  
+Fixing **mraxes** (rent) gives you one more working option; 403 and cookie issues depend on YouTube and the actors, not your deployment.
+
+---
+
 ## Related
 
 - **Apify paid actors (rentals):** [help.apify.com – Paid Actors](https://help.apify.com/en/articles/5139819-paid-actors)  
