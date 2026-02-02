@@ -371,7 +371,8 @@ app.post('/api/download-video', async (req, res) => {
       }
     };
 
-    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', url);
+    const hasProxy = !!(process.env.PROXY_URL?.replace(/\s+/g, '').trim().replace(/^["']|["']$/g, ''));
+    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', url, '| Proxy:', hasProxy ? 'yes' : 'no');
 
     const ytDlpAttempts = isYouTube
       ? [
