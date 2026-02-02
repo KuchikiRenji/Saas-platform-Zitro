@@ -138,7 +138,9 @@ export default defineConfig(({ mode }) => {
                         proxyUrl = proxyUrl.replace(/^["']|["']$/g, '');
                         if (proxyUrl) args.push('--proxy', proxyUrl);
                       }
-                      const useTikTokImpersonate = (env.TIKTOK_USE_IMPERSONATE ?? process.env.TIKTOK_USE_IMPERSONATE) !== 'false' && (env.TIKTOK_USE_IMPERSONATE ?? process.env.TIKTOK_USE_IMPERSONATE) !== '0';
+                      // Only use --impersonate chrome when explicitly enabled (default off; avoids "chrome is not available" when curl-impersonate missing)
+                      const tiktokImpersonate = (env.TIKTOK_USE_IMPERSONATE ?? process.env.TIKTOK_USE_IMPERSONATE ?? '').toString().trim();
+                      const useTikTokImpersonate = /^(true|1|yes)$/i.test(tiktokImpersonate);
                       if (isTikTok && useTikTokImpersonate) args.push('--impersonate', 'chrome');
                       const proc = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
                       let stderr = '';
