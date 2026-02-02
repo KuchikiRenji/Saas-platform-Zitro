@@ -108,7 +108,10 @@ export default defineConfig(({ mode }) => {
                 const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
                 const isInstagram = lowerUrl.includes('instagram.com');
 
-                const runLocalYtDlp = (): Promise<{ fileName: string }> => {
+                let ytDlpUrl = url;
+                let youtubeUseDirectStream = false;
+
+                const runLocalYtDlp = (downloadUrl = url, useDirectStream = false): Promise<{ fileName: string }> => {
                   const outputTemplate = join(downloadsDir, `${safeId}.%(ext)s`);
                   const venvYtDlp = platform() === 'win32'
                     ? join(currentDir, 'public', 'venv', 'Scripts', 'yt-dlp.exe')
@@ -123,16 +126,18 @@ export default defineConfig(({ mode }) => {
                   }
                   const runOne = (format: string, extractorArgs: string | null = null) =>
                     new Promise<{ code: number; stderr: string }>((resolve, reject) => {
-                      const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
-                      if (isYouTube) {
+                      const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, downloadUrl];
+                      if (isYouTube && !useDirectStream) {
                         args.push('--js-runtimes', `node:${process.execPath}`);
                         args.push('--remote-components', 'ejs:github');
                         if (extractorArgs) args.push('--extractor-args', extractorArgs);
                       }
-                      const cookiesPath = join(currentDir, 'cookies.txt');
-                      const ytCookiesPath = join(currentDir, 'youtube_cookies.txt');
-                      if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
-                      else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
+                      if (!useDirectStream) {
+                        const cookiesPath = join(currentDir, 'cookies.txt');
+                        const ytCookiesPath = join(currentDir, 'youtube_cookies.txt');
+                        if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
+                        else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
+                      }
                       let proxyUrl = (env.PROXY_URL || process.env.PROXY_URL)?.replace(/\s+/g, '')?.trim();
                       if (proxyUrl) {
                         proxyUrl = proxyUrl.replace(/^["']|["']$/g, '');
@@ -156,13 +161,15 @@ export default defineConfig(({ mode }) => {
                       return null;
                     }
                   };
-                  const attempts: [string, string | null][] = isYouTube
-                    ? [
-                        ['bv*+ba/b', 'youtube:player_client=web'],
-                        ['bv*+ba/b', null],
-                        ['best[height<=1080]', 'youtube:player_client=android'],
-                      ]
-                    : [['bv*+ba/b', null], ['best[height<=1080]', null]];
+                  const attempts: [string, string | null][] = useDirectStream
+                    ? [['best', null]]
+                    : isYouTube
+                      ? [
+                          ['bv*+ba/b', 'youtube:player_client=web'],
+                          ['bv*+ba/b', null],
+                          ['best[height<=1080]', 'youtube:player_client=android'],
+                        ]
+                      : [['bv*+ba/b', null], ['best[height<=1080]', null]];
                   const runAttempts = async (): Promise<{ fileName: string }> => {
                     let lastStderr = '';
                     for (let i = 0; i < attempts.length; i++) {
@@ -181,26 +188,32 @@ export default defineConfig(({ mode }) => {
                 };
 
                 (async () => {
-                  // YouTube: two-phase only — validate via Apify (thenetaji), then download locally with yt-dlp. No Apify download, no Apify retries.
+                  // YouTube: Apify (thenetaji) → stream URLs / format info → yt-dlp → final local video.
                   if (apifyToken && isYouTube) {
                     try {
-                      const { validateYouTubeViaApify } = await import('./server/apifyVideoDownload.js');
-                      await validateYouTubeViaApify(url, apifyToken);
+                      const { getYouTubeStreamInfoFromApify } = await import('./server/apifyVideoDownload.js');
+                      const streamInfo = await getYouTubeStreamInfoFromApify(url, apifyToken);
+                      ytDlpUrl = streamInfo.directStreamUrl || streamInfo.pageUrl;
+                      youtubeUseDirectStream = !!streamInfo.directStreamUrl;
+                      console.log(
+                        youtubeUseDirectStream
+                          ? '✅ YouTube stream URL from Apify; downloading with yt-dlp (direct stream).'
+                          : '✅ YouTube metadata from Apify; downloading with yt-dlp (page URL).'
+                      );
                     } catch (e) {
-                      console.error('YouTube validation (Apify) failed:', e);
+                      console.error('YouTube (Apify) failed:', e);
                       if (!res.headersSent) {
                         res.statusCode = 400;
                         res.setHeader('Content-Type', 'application/json');
                         res.end(JSON.stringify({
-                          error: e instanceof Error ? e.message : 'YouTube validation failed',
-                          code: 'YOUTUBE_VALIDATION_FAILED',
+                          error: e instanceof Error ? e.message : 'YouTube stream info failed',
+                          code: 'YOUTUBE_APIFY_FAILED',
                         }));
                       }
                       return;
                     }
-                    console.log('✅ YouTube validated via Apify; downloading locally with yt-dlp (cookies + JS runtime).');
                   } else if (isYouTube) {
-                    console.log('⚠️ Using local yt-dlp for YouTube (APIFY_TOKEN not set). Add APIFY_TOKEN to .env for validation.');
+                    console.log('⚠️ Using local yt-dlp for YouTube (APIFY_TOKEN not set). Add APIFY_TOKEN to .env for Apify flow.');
                   }
 
                   if (apifyToken && isInstagram) {
@@ -220,7 +233,7 @@ export default defineConfig(({ mode }) => {
                   }
 
                   try {
-                    const { fileName } = await runLocalYtDlp();
+                    const { fileName } = await runLocalYtDlp(ytDlpUrl, youtubeUseDirectStream);
                     if (!res.headersSent) {
                       res.statusCode = 200;
                       res.setHeader('Content-Type', 'application/json');

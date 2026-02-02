@@ -7,7 +7,7 @@ import { platform } from 'node:os';
 import multer from 'multer';
 import { processRankingVideo } from './server/ffmpeg/rankingProcessor.js';
 import { processSplitScreenVideo } from './server/ffmpeg/splitScreenProcessor.js';
-import { validateYouTubeViaApify, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
+import { getYouTubeStreamInfoFromApify, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
 import { downloadViaApifyInstagram } from './server/apifyInstagramDownload.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -271,20 +271,26 @@ app.post('/api/download-video', async (req, res) => {
       });
     }
 
-    // YouTube: two-phase pipeline — validate via Apify (thenetaji only), then download locally with yt-dlp. No Apify download, no Apify retries.
+    // YouTube: Apify (thenetaji) → stream URLs / format info → yt-dlp → final local video.
+    let ytDlpUrl = url;
+    let youtubeUseDirectStream = false;
     if (apifyToken && isYouTube) {
       try {
-        await validateYouTubeViaApify(url, apifyToken);
+        const streamInfo = await getYouTubeStreamInfoFromApify(url, apifyToken);
+        ytDlpUrl = streamInfo.directStreamUrl || streamInfo.pageUrl;
+        youtubeUseDirectStream = !!streamInfo.directStreamUrl;
+        console.log(
+          youtubeUseDirectStream
+            ? '✅ YouTube stream URL from Apify; downloading with yt-dlp (direct stream).'
+            : '✅ YouTube metadata from Apify; downloading with yt-dlp (page URL).'
+        );
       } catch (err) {
-        console.error('YouTube validation (Apify) failed:', err?.message || err);
-        const errorMsg = err?.message || 'YouTube validation failed';
+        console.error('YouTube (Apify) failed:', err?.message || err);
         return res.status(400).json({
-          error: errorMsg,
-          code: 'YOUTUBE_VALIDATION_FAILED',
+          error: err?.message || 'YouTube stream info failed',
+          code: 'YOUTUBE_APIFY_FAILED',
         });
       }
-      // Validation succeeded; fall through to local yt-dlp download (cookies + full JS runtime).
-      console.log('✅ YouTube validated via Apify; downloading locally with yt-dlp (cookies + JS runtime).');
     }
 
     if (apifyToken && isInstagram) {
@@ -332,19 +338,21 @@ app.post('/api/download-video', async (req, res) => {
       }
     }
 
-    // Local yt-dlp: for YouTube use browser cookies + full JS runtime (no Apify download).
+    // Local yt-dlp: URL is either direct stream from Apify (ytDlpUrl) or original url.
     const runYtDlp = (format, extractorArgs = null) =>
       new Promise((resolve, reject) => {
-        const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, url];
-        if (isYouTube) {
+        const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, ytDlpUrl];
+        if (isYouTube && !youtubeUseDirectStream) {
           args.push('--js-runtimes', `node:${process.execPath}`);
           args.push('--remote-components', 'ejs:github');
           if (extractorArgs) args.push('--extractor-args', extractorArgs);
         }
-        const cookiesPath = join(__dirname, 'cookies.txt');
-        const ytCookiesPath = join(__dirname, 'youtube_cookies.txt');
-        if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
-        else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
+        if (!youtubeUseDirectStream) {
+          const cookiesPath = join(__dirname, 'cookies.txt');
+          const ytCookiesPath = join(__dirname, 'youtube_cookies.txt');
+          if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
+          else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
+        }
         let proxyUrl = process.env.PROXY_URL?.replace(/\s+/g, '').trim();
         if (proxyUrl) {
           proxyUrl = proxyUrl.replace(/^["']|["']$/g, '');
@@ -372,15 +380,17 @@ app.post('/api/download-video', async (req, res) => {
     };
 
     const hasProxy = !!(process.env.PROXY_URL?.replace(/\s+/g, '').trim().replace(/^["']|["']$/g, ''));
-    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', url, '| Proxy:', hasProxy ? 'yes' : 'no');
+    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', ytDlpUrl === url ? url : '(stream/page from Apify)', '| Proxy:', hasProxy ? 'yes' : 'no');
 
-    const ytDlpAttempts = isYouTube
-      ? [
-          ['bv*+ba/b', 'youtube:player_client=web'],
-          ['bv*+ba/b', null],
-          ['best[height<=1080]', 'youtube:player_client=android'],
-        ]
-      : [['bv*+ba/b', null], ['best[height<=1080]', null]];
+    const ytDlpAttempts = youtubeUseDirectStream
+      ? [['best', null]]
+      : isYouTube
+        ? [
+            ['bv*+ba/b', 'youtube:player_client=web'],
+            ['bv*+ba/b', null],
+            ['best[height<=1080]', 'youtube:player_client=android'],
+          ]
+        : [['bv*+ba/b', null], ['best[height<=1080]', null]];
 
     let lastStderr = '';
     for (let i = 0; i < ytDlpAttempts.length; i++) {

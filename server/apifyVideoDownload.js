@@ -1,7 +1,6 @@
 /**
- * YouTube: use thenetaji/youtube-video-downloader-advanced for metadata validation only. Never download via Apify.
- * After validation succeeds, download is done locally with yt-dlp (two-phase pipeline, no Apify download retries).
- * Other actors (downloadViaApifyVideoActor) remain for non-YouTube or legacy use; YouTube flow uses validate + yt-dlp only.
+ * YouTube: thenetaji/youtube-video-downloader-advanced → stream URLs / format info → yt-dlp → final local video.
+ * getYouTubeStreamInfoFromApify runs the actor and returns direct stream URLs when available; server passes them to yt-dlp.
  */
 import { ApifyClient } from 'apify-client';
 import { createWriteStream, writeFileSync } from 'node:fs';
@@ -16,51 +15,84 @@ function isYouTubeUrl(url) {
   return u.includes('youtube.com') || u.includes('youtu.be');
 }
 
+function isDirectMediaUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const u = url.toLowerCase();
+  return !/youtube\.com\/watch|youtu\.be\//.test(u);
+}
+
+/** Pick best direct stream URL from actor item: prefer merged, then video, then any direct URL. */
+function getStreamUrlFromItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  const candidates = [
+    item.mergedDownloadUrl,
+    item.merged_download_url,
+    item.downloadUrl,
+    item.download_url,
+    item.downloadLink,
+    item.videoUrl,
+    item.video_url,
+    item.directUrl,
+    item.direct_url,
+    item.url,
+  ].filter(Boolean);
+  for (const u of candidates) {
+    if (isDirectMediaUrl(u)) return u;
+  }
+  return null;
+}
+
 /**
- * Validate a YouTube URL via Apify (thenetaji/youtube-video-downloader-advanced) only. No video download via Apify.
- * Run once; no retries with other actors. Throws if URL is invalid or actor run fails.
+ * Run thenetaji/youtube-video-downloader-advanced and return stream URLs / format info for yt-dlp.
+ * Flow: Apify actor → stream URLs / metadata → caller passes to yt-dlp → final local video.
  * @param {string} videoUrl - YouTube URL
  * @param {string} token - APIFY_TOKEN
- * @returns {Promise<{ valid: true }>}
+ * @returns {Promise<{ directStreamUrl: string | null, metadata: object, pageUrl: string }>}
  */
-export async function validateYouTubeViaApify(videoUrl, token) {
+export async function getYouTubeStreamInfoFromApify(videoUrl, token) {
   if (!isYouTubeUrl(videoUrl)) {
-    throw new Error('YouTube validation is only supported for YouTube URLs');
+    throw new Error('YouTube stream info is only supported for YouTube URLs');
   }
   if (!token?.trim()) {
-    throw new Error('APIFY_TOKEN is required for YouTube validation');
+    throw new Error('APIFY_TOKEN is required for YouTube');
   }
   const trimmedUrl = videoUrl.trim();
   const client = new ApifyClient({ token });
   const input = { startUrls: [{ url: trimmedUrl }], location: 'US' };
   const run = await client.actor(THENETAJI_ACTOR_ID).call(input);
   if (run.status !== 'SUCCEEDED') {
-    throw new Error(`YouTube validation failed: Apify actor run status ${run.status}. URL may be invalid or unavailable.`);
+    throw new Error(`YouTube (Apify) failed: run status ${run.status}. URL may be invalid or unavailable.`);
   }
   const defaultDatasetId = run.defaultDatasetId;
+  let list = [];
   if (defaultDatasetId) {
-    let list = [];
     for (let attempt = 1; attempt <= 5; attempt++) {
       const { items } = await client.dataset(defaultDatasetId).listItems();
       list = items || [];
       if (list.length > 0) break;
       if (attempt < 5) await new Promise((r) => setTimeout(r, 2000 * attempt));
     }
-    const first = list?.[0];
-    if (first?.error) {
-      throw new Error(first.error.message || first.error || 'YouTube validation returned an error');
-    }
-    if (!list || list.length === 0) {
-      throw new Error('YouTube validation returned no metadata; URL may be invalid or unavailable.');
-    }
   }
-  return { valid: true };
+  const first = list?.[0];
+  if (first?.error) {
+    throw new Error(first.error.message || first.error || 'YouTube actor returned an error');
+  }
+  if (!list || list.length === 0) {
+    throw new Error('YouTube actor returned no items; URL may be invalid or unavailable.');
+  }
+  const directStreamUrl = getStreamUrlFromItem(first);
+  return { directStreamUrl, metadata: first || {}, pageUrl: trimmedUrl };
 }
 
-function isDirectMediaUrl(url) {
-  if (!url || typeof url !== 'string') return false;
-  const u = url.toLowerCase();
-  return !/youtube\.com\/watch|youtu\.be\//.test(u);
+/**
+ * Validate a YouTube URL via Apify (thenetaji) only. Kept for compatibility; prefer getYouTubeStreamInfoFromApify for the full flow.
+ * @param {string} videoUrl - YouTube URL
+ * @param {string} token - APIFY_TOKEN
+ * @returns {Promise<{ valid: true }>}
+ */
+export async function validateYouTubeViaApify(videoUrl, token) {
+  await getYouTubeStreamInfoFromApify(videoUrl, token);
+  return { valid: true };
 }
 
 function getDownloadUrl(item) {
