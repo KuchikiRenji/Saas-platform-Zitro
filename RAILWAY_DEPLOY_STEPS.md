@@ -73,7 +73,14 @@ Your local `.env` is **not** uploaded to GitHub, so you must set variables in Ra
 
 4. **PORT** is set by Railway automatically; your app already uses `process.env.PORT`.
 
-5. Save. Railway will redeploy with the new variables.
+5. **Video download on Railway** — set these to avoid TikTok/YouTube errors:
+   | Variable | Value | Notes |
+   |----------|-------|--------|
+   | `TIKTOK_USE_IMPERSONATE` | Leave **unset** or `false` | Railway’s image has no curl-impersonate; unset so TikTok uses yt-dlp without `--impersonate chrome`. |
+   | `YOUTUBE_PROXY_GROUPS` | `RESIDENTIAL` (optional) | Use Apify residential proxy for the YouTube actor (billed $8/GB). Helps if CDN returns 403. |
+   | `PROXY_URL` | Leave **unset** or use `http://user:pass@host:port` | If set without credentials, yt-dlp fallback gets 407. Unset to try without proxy, or add credentials. |
+
+6. Save. Railway will redeploy with the new variables.
 
 ---
 

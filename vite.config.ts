@@ -205,27 +205,19 @@ export default defineConfig(({ mode }) => {
                       if (!res.headersSent) {
                         res.statusCode = 200;
                         res.setHeader('Content-Type', 'application/json');
-                        const payload: { url: string; duration?: number } = { url: `/downloads/${fileName}` };
-                        const duration = (result as { duration?: number }).duration;
-                        if (duration != null && Number.isFinite(duration)) {
-                          payload.duration = duration;
-                        }
+                        const payload: { url: string; title?: string; duration?: number } = { url: `/downloads/${fileName}` };
+                        const resResult = result as { title?: string; duration?: number };
+                        if (resResult.title != null && typeof resResult.title === 'string') payload.title = resResult.title;
+                        if (resResult.duration != null && Number.isFinite(resResult.duration)) payload.duration = resResult.duration;
                         res.end(JSON.stringify(payload));
                       }
                       return;
                     } catch (e) {
-                      console.error('YouTube (Apify) failed:', e);
-                      if (!res.headersSent) {
-                        res.statusCode = 500;
-                        res.setHeader('Content-Type', 'application/json');
-                        res.end(JSON.stringify({
-                          error: e instanceof Error ? e.message : 'YouTube download failed',
-                          code: 'YOUTUBE_APIFY_FAILED',
-                        }));
-                      }
-                      return;
+                      console.warn('YouTube (Apify) failed, falling back to yt-dlp:', e);
+                      // Fall through to runLocalYtDlp() below
                     }
-                  } else if (isYouTube) {
+                  }
+                  if (isYouTube && !apifyToken) {
                     console.log('⚠️ YouTube requires APIFY_TOKEN. Add APIFY_TOKEN to .env.');
                     if (!res.headersSent) {
                       res.statusCode = 503;

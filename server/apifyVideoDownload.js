@@ -1,17 +1,16 @@
 /**
- * YouTube: Railway Orchestrator + Apify YouTube Actor only.
- * Railway does NOT run yt-dlp or touch YouTube. It starts the Apify actor, waits for results, returns metadata + download URL.
- * Apify handles: yt-dlp, proxy, fingerprinting, retries. Proxy strategy: DATACENTER first; switch to RESIDENTIAL inside Apify if needed.
+ * YouTube download architecture:
+ *   User/Client → HTTP POST /api/download-video { url or urls: [url] }
+ *   → Railway App → Apify API (with Token) → Start Actor Run (RESIDENTIAL proxy in production)
+ *   → Apify: Fetch Video → Download (proxy-rotated) → Store in Dataset / Key-Value
+ *   → Railway Polls Run → Get Output (title + downloadURL) from Dataset or Key-Value → Return to User
  */
 import { ApifyClient } from 'apify-client';
 import { createWriteStream, writeFileSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 
-const THENETAJI_ACTOR_ID = 'thenetaji/youtube-video-downloader-advanced';
-
-/** Proxy groups: start with DATACENTER; use RESIDENTIAL if YouTube blocks. Switching is done in Apify input, not Railway. */
-const DEFAULT_PROXY_GROUPS = ['DATACENTER'];
+const THENETAJI_ACTOR_ID = 'thenetaji/youtube-video-downloader';
 
 function isYouTubeUrl(url) {
   if (!url || typeof url !== 'string') return false;
@@ -127,17 +126,20 @@ export async function downloadYouTubeViaApifyOnly(videoUrl, token, options = {})
   const trimmedUrl = videoUrl.trim();
   const idForLog = getVideoIdFromUrl(trimmedUrl) || '(none)';
   console.log(`[download-video] Step 2 — Apify called with: url="${trimmedUrl}" videoId=${idForLog}`);
+  // Railway (production): RESIDENTIAL. Local: env YOUTUBE_PROXY_GROUPS or RESIDENTIAL (many accounts don't have DATACENTER).
+  const isProduction = process.env.NODE_ENV === 'production';
   const fromEnv = process.env.YOUTUBE_PROXY_GROUPS
     ? process.env.YOUTUBE_PROXY_GROUPS.split(',').map((g) => g.trim()).filter(Boolean)
     : [];
-  const proxyGroups = options.proxyGroups ?? (fromEnv.length ? fromEnv : DEFAULT_PROXY_GROUPS);
+  const proxyGroups = isProduction
+    ? ['RESIDENTIAL']
+    : (fromEnv.length ? fromEnv : ['RESIDENTIAL']);
   const quality = options.quality ?? 'best';
 
   const client = new ApifyClient({ token });
-  // Actor expects "urls" (not startUrls); see https://apify.com/thenetaji/youtube-video-downloader-advanced/input
+  // Actor expects "urls"; thenetaji/youtube-video-downloader supports quality + proxy (RESIDENTIAL in production).
   const input = {
     urls: [{ url: trimmedUrl }],
-    location: 'US',
     quality,
     proxy: {
       useApifyProxy: true,
@@ -162,40 +164,115 @@ export async function downloadYouTubeViaApifyOnly(videoUrl, token, options = {})
     }
   }
 
+  let downloadUrl = null;
+  let title = undefined;
+  let durationSeconds = null;
+  let metadata = null;
+
   const first = items?.[0];
   if (first?.error) {
     throw new Error(first.error.message || first.error || 'YouTube actor returned an error');
   }
-  if (!items?.length) {
-    throw new Error('YouTube actor returned no items; URL may be invalid or unavailable.');
+  if (items?.length && first) {
+    downloadUrl = getDownloadUrlFromItem(first);
+    durationSeconds = getPlaybackDurationFromItem(first);
+    title = first.title ?? first.videoInfo?.title ?? first.videoTitle ?? first.name;
+    metadata = first;
   }
 
-  const downloadUrl = getDownloadUrlFromItem(first);
   if (!downloadUrl) {
-    throw new Error('YouTube actor did not return a download URL. Dataset may use a different schema.');
+    const kvOut = await getOutputFromKeyValueStore(client, run);
+    if (kvOut) {
+      downloadUrl = kvOut.downloadUrl;
+      title = title ?? kvOut.title;
+      durationSeconds = durationSeconds ?? kvOut.duration;
+      metadata = metadata ?? kvOut;
+    }
   }
 
-  const durationSeconds = getPlaybackDurationFromItem(first);
-  const videoId = getVideoIdFromUrl(trimmedUrl) || first?.videoInfo?.id || first?.id || '';
+  if (!downloadUrl) {
+    throw new Error('YouTube actor did not return a download URL (dataset or key-value store).');
+  }
+
+  const videoId = getVideoIdFromUrl(trimmedUrl) || metadata?.videoInfo?.id || metadata?.id || '';
   const idLabel = videoId ? ` (id: ${videoId})` : '';
   if (durationSeconds != null) {
     const m = Math.floor(durationSeconds / 60);
     const s = Math.round(durationSeconds % 60);
     const mmss = m > 0 ? `${m}m ${s}s` : `${s}s`;
     console.log(`📐 VIDEO duration: ${durationSeconds}s (${mmss})${idLabel}`);
-  } else {
-    const topKeys = Object.keys(first || {}).filter((k) => !k.startsWith('_'));
-    const viKeys = first?.videoInfo && typeof first.videoInfo === 'object' ? Object.keys(first.videoInfo) : [];
-    console.log(`📐 VIDEO duration: (not in item)${idLabel} — top-level keys:`, topKeys.join(', ') || 'none', viKeys.length ? `; videoInfo keys: ${viKeys.join(', ')}` : '');
   }
+  if (title) console.log(`📐 VIDEO title: ${title}`);
 
   return {
     downloadUrl,
+    title: title ?? undefined,
     duration: durationSeconds ?? undefined,
-    metadata: first,
+    metadata: metadata ?? {},
     runId: run.id,
     datasetId: datasetId || '',
   };
+}
+
+/**
+ * Get output (title + downloadURL) from run's default key-value store.
+ * Actors may store result in Key-Value with keys like OUTPUT, 0, or by URL.
+ * @param {ApifyClient} client
+ * @param {object} run - Actor run with defaultKeyValueStoreId
+ * @returns {Promise<{ downloadUrl: string, title?: string, duration?: number } | null>}
+ */
+async function getOutputFromKeyValueStore(client, run) {
+  const storeId = run.defaultKeyValueStoreId;
+  if (!storeId) return null;
+  try {
+    const store = client.keyValueStore(storeId);
+    const keys = ['OUTPUT', '0', 'result', 'output', 'default'];
+    for (const key of keys) {
+      const record = await store.getRecord(key);
+      if (!record || typeof record !== 'object') continue;
+      const url =
+        record.downloadUrl ??
+        record.download_url ??
+        record.downloadLink ??
+        record.videoUrl ??
+        record.video_url ??
+        record.url;
+      if (url && isDirectMediaUrl(url)) {
+        const title =
+          record.title ?? record.videoTitle ?? record.videoInfo?.title ?? record.name;
+        const duration =
+          record.duration ??
+          record.durationSeconds ??
+          record.videoInfo?.duration ??
+          record.lengthSeconds;
+        return {
+          downloadUrl: url,
+          title: typeof title === 'string' ? title : undefined,
+          duration: typeof duration === 'number' && Number.isFinite(duration) ? duration : undefined,
+        };
+      }
+    }
+    const list = await store.getKeys();
+    for (const key of (list?.items ?? []).slice(0, 20)) {
+      if (keys.includes(key)) continue;
+      const record = await store.getRecord(key);
+      if (!record || typeof record !== 'object') continue;
+      const url =
+        record.downloadUrl ?? record.download_url ?? record.downloadLink ?? record.videoUrl ?? record.video_url ?? record.url;
+      if (url && isDirectMediaUrl(url)) {
+        const title = record.title ?? record.videoTitle ?? record.videoInfo?.title ?? record.name;
+        const duration = record.duration ?? record.durationSeconds ?? record.videoInfo?.duration ?? record.lengthSeconds;
+        return {
+          downloadUrl: url,
+          title: typeof title === 'string' ? title : undefined,
+          duration: typeof duration === 'number' && Number.isFinite(duration) ? duration : undefined,
+        };
+      }
+    }
+  } catch (e) {
+    console.warn('[download-video] Key-Value store fallback failed:', e?.message || e);
+  }
+  return null;
 }
 
 function getDownloadUrl(item) {
