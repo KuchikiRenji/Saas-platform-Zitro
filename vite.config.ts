@@ -112,6 +112,7 @@ export default defineConfig(({ mode }) => {
                 const isYouTube = lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
                 const isInstagram = lowerUrl.includes('instagram.com');
                 const isTikTok = lowerUrl.includes('tiktok.com');
+                const skipApifyForYouTubeInDev = /^(true|1|yes)$/i.test(String(env.YOUTUBE_SKIP_APIFY_IN_DEV ?? process.env.YOUTUBE_SKIP_APIFY_IN_DEV ?? '').trim());
 
                 const runLocalYtDlp = (): Promise<{ fileName: string }> => {
                   const outputTemplate = join(downloadsDir, `${safeId}.%(ext)s`);
@@ -179,13 +180,16 @@ export default defineConfig(({ mode }) => {
                 };
 
                 (async () => {
-                  // YouTube: Apify only. Fetch download URL and save to downloadsDir so client gets same-origin URL.
-                  if (apifyToken && isYouTube) {
+                  if (skipApifyForYouTubeInDev && isYouTube) {
+                    console.log('📥 YouTube: YOUTUBE_SKIP_APIFY_IN_DEV=true, using local yt-dlp only.');
+                  }
+                  // YouTube: Apify first (unless YOUTUBE_SKIP_APIFY_IN_DEV=true to use local yt-dlp only in dev).
+                  if (apifyToken && isYouTube && !skipApifyForYouTubeInDev) {
                     try {
-                      const { downloadYouTubeViaApifyOnly } = await import('./server/apifyVideoDownload.js');
+                      const { downloadYouTubeViaEpctex } = await import('./server/apifyVideoDownload.js');
                       console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
-                      console.log('📥 YouTube: starting Apify actor...');
-                      const result = await downloadYouTubeViaApifyOnly(urlStr, apifyToken);
+                      console.log('📥 YouTube: starting Apify actor (epctex/youtube-video-downloader)...');
+                      const result = await downloadYouTubeViaEpctex(urlStr, apifyToken);
                       const fileName = `${safeId}.mp4`;
                       const localPath = join(downloadsDir, fileName);
                       const isApifyStorage = (u: string) => u && (u.includes('api.apify.com') || u.includes('storage.apify.com') || u.includes('apify.com/v2/'));
