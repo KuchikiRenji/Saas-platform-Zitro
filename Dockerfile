@@ -6,7 +6,7 @@
   
   WORKDIR /app
   
-  # Copy everything needed for build
+  # Copy everything needed for build (server/ytDlpTikTokDownload.js and server/clockworksTikTokDownload.js are optional; logic is inlined in server.js)
   COPY . .
   
   # Install all deps (postinstall runs here)
