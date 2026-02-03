@@ -13,6 +13,7 @@ import { downloadYouTubeViaEpctex, downloadYouTubeViaApifyOnly, downloadViaApify
 import { downloadViaApifyInstagram } from './server/apifyInstagramDownload.js';
 import { downloadTikTokViaYtDlpOnly } from './server/ytDlpTikTokDownload.js';
 import { downloadTikTokViaEpctex } from './server/apifyTikTokDownload.js';
+import { downloadTikTokViaClockworks } from './server/clockworksTikTokDownload.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -281,9 +282,16 @@ app.post('/api/download-video', async (req, res) => {
     const isTikTok = lowerUrl.includes('tiktok.com');
     let youtubeApifyFetchFailed = false;
 
-    // TikTok: Apify epctex/tiktok-video-downloader when APIFY_TOKEN set; else yt-dlp. On Apify failure, fall back to yt-dlp.
+    // TikTok: when TIKTOK_USE_APIFY=true, try clockworks/tiktok-scraper first, then epctex, then yt-dlp. Otherwise yt-dlp only.
+    const useTikTokApify = apifyToken && /^(true|1|yes)$/i.test(String(process.env.TIKTOK_USE_APIFY ?? '').trim());
     if (isTikTok) {
-      if (apifyToken) {
+      if (useTikTokApify) {
+        try {
+          const result = await downloadTikTokViaClockworks(urlStr, safeId, downloadsDir, apifyToken);
+          return res.status(200).json({ url: `/downloads/${result.fileName}` });
+        } catch (err) {
+          console.warn('TikTok (Apify Clockworks) failed, trying Epctex:', err?.message || err);
+        }
         try {
           const result = await downloadTikTokViaEpctex(urlStr, safeId, downloadsDir, apifyToken);
           return res.status(200).json({ url: `/downloads/${result.fileName}` });
