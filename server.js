@@ -332,31 +332,11 @@ app.post('/api/download-video', async (req, res) => {
       console.log('📥 YouTube: YOUTUBE_SKIP_APIFY_IN_DEV=true, using local yt-dlp only.');
     }
     if (apifyToken && isYouTube && !skipApifyForYouTubeInDev) {
+      let result = null;
       try {
         console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
         console.log('📥 YouTube: starting Apify actor (epctex/youtube-video-downloader)...');
-        const result = await downloadYouTubeViaEpctex(urlStr, apifyToken);
-        const fileName = `${safeId}.mp4`;
-        const localPath = join(downloadsDir, fileName);
-        const fetchOpts = { signal: AbortSignal.timeout(120_000) };
-        if (apifyToken && isApifyStorageUrl(result.downloadUrl)) {
-          fetchOpts.headers = { Authorization: `Bearer ${apifyToken}` };
-        }
-        let fileRes = await fetch(result.downloadUrl, fetchOpts);
-        if (!fileRes.ok && fileRes.status === 403 && apifyToken && !fetchOpts.headers?.Authorization) {
-          fileRes = await fetch(result.downloadUrl, { ...fetchOpts, headers: { Authorization: `Bearer ${apifyToken}` } });
-        }
-        if (!fileRes.ok) {
-          throw new Error(`Failed to fetch video from Apify CDN: HTTP ${fileRes.status}`);
-        }
-        const body = fileRes.body;
-        if (!body) throw new Error('Empty response from Apify download URL');
-        await pipeline(Readable.fromWeb(body), createWriteStream(localPath));
-        console.log('✅ YouTube: Apify run succeeded; file saved, returning local URL.');
-        const payload = { url: `/downloads/${fileName}` };
-        if (result.title != null && typeof result.title === 'string') payload.title = result.title;
-        if (result.duration != null && Number.isFinite(result.duration)) payload.duration = result.duration;
-        return res.status(200).json(payload);
+        result = await downloadYouTubeViaEpctex(urlStr, apifyToken);
       } catch (err) {
         if (ytDlpAvailableEarly) {
           console.warn('YouTube (Apify) failed, falling back to yt-dlp:', err?.message || err);
@@ -369,6 +349,43 @@ app.post('/api/download-video', async (req, res) => {
           });
         }
       }
+      if (result) {
+        try {
+          const fileName = `${safeId}.mp4`;
+          const localPath = join(downloadsDir, fileName);
+          const fetchOpts = { signal: AbortSignal.timeout(120_000) };
+          if (apifyToken && isApifyStorageUrl(result.downloadUrl)) {
+            fetchOpts.headers = { Authorization: `Bearer ${apifyToken}` };
+          }
+          let fileRes = await fetch(result.downloadUrl, fetchOpts);
+          if (!fileRes.ok && fileRes.status === 403 && apifyToken && !fetchOpts.headers?.Authorization) {
+            fileRes = await fetch(result.downloadUrl, { ...fetchOpts, headers: { Authorization: `Bearer ${apifyToken}` } });
+          }
+          if (!fileRes.ok) {
+            throw new Error(`Failed to fetch video from Apify CDN: HTTP ${fileRes.status}`);
+          }
+          const body = fileRes.body;
+          if (!body) throw new Error('Empty response from Apify download URL');
+          await pipeline(Readable.fromWeb(body), createWriteStream(localPath));
+          console.log('✅ YouTube: Apify run succeeded; file saved, returning local URL.');
+          const payload = { url: `/downloads/${fileName}` };
+          if (result.title != null && typeof result.title === 'string') payload.title = result.title;
+          if (result.duration != null && Number.isFinite(result.duration)) payload.duration = result.duration;
+          return res.status(200).json(payload);
+        } catch (err) {
+          if (ytDlpAvailableEarly) {
+            console.warn('YouTube (Apify fetch) failed, falling back to yt-dlp:', err?.message || err);
+            youtubeApifyFetchFailed = true;
+          } else {
+            console.error('YouTube (Apify fetch) failed:', err?.message || err);
+            return res.status(500).json({
+              error: err?.message || 'YouTube download failed',
+              code: 'YOUTUBE_APIFY_FAILED',
+            });
+          }
+        }
+      }
+      /* If result was null or fetch failed, youtubeApifyFetchFailed may be set; fall through to yt-dlp. */
     }
 
     if (!youtubeApifyFetchFailed && apifyToken && isInstagram) {

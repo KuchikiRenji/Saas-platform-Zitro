@@ -183,42 +183,47 @@ export default defineConfig(({ mode }) => {
                   if (skipApifyForYouTubeInDev && isYouTube) {
                     console.log('📥 YouTube: YOUTUBE_SKIP_APIFY_IN_DEV=true, using local yt-dlp only.');
                   }
-                  // YouTube: Apify first (unless YOUTUBE_SKIP_APIFY_IN_DEV=true to use local yt-dlp only in dev).
+                  // YouTube: Apify epctex/youtube-video-downloader only (unless YOUTUBE_SKIP_APIFY_IN_DEV=true).
                   if (apifyToken && isYouTube && !skipApifyForYouTubeInDev) {
+                    let ytResult: { downloadUrl: string; title?: string; duration?: number } | null = null;
                     try {
-                      const { downloadYouTubeViaEpctex } = await import('./server/apifyVideoDownload.js');
                       console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
                       console.log('📥 YouTube: starting Apify actor (epctex/youtube-video-downloader)...');
-                      const result = await downloadYouTubeViaEpctex(urlStr, apifyToken);
-                      const fileName = `${safeId}.mp4`;
-                      const localPath = join(downloadsDir, fileName);
-                      const isApifyStorage = (u: string) => u && (u.includes('api.apify.com') || u.includes('storage.apify.com') || u.includes('apify.com/v2/'));
-                      const fetchOpts: RequestInit = { signal: AbortSignal.timeout(120_000) };
-                      if (apifyToken && isApifyStorage(result.downloadUrl)) {
-                        fetchOpts.headers = { Authorization: `Bearer ${apifyToken}` };
-                      }
-                      let fileRes = await fetch(result.downloadUrl, fetchOpts);
-                      if (!fileRes.ok && fileRes.status === 403 && apifyToken && !fetchOpts.headers) {
-                        fileRes = await fetch(result.downloadUrl, { ...fetchOpts, headers: { Authorization: `Bearer ${apifyToken}` } });
-                      }
-                      if (!fileRes.ok) throw new Error(`Failed to fetch video from Apify CDN: HTTP ${fileRes.status}`);
-                      const buf = await fileRes.arrayBuffer();
-                      if (!buf.byteLength) throw new Error('Empty response from Apify download URL');
-                      writeFileSync(localPath, Buffer.from(buf));
-                      console.log('✅ YouTube: Apify run succeeded; file saved.');
-                      if (!res.headersSent) {
-                        res.statusCode = 200;
-                        res.setHeader('Content-Type', 'application/json');
-                        const payload: { url: string; title?: string; duration?: number } = { url: `/downloads/${fileName}` };
-                        const resResult = result as { title?: string; duration?: number };
-                        if (resResult.title != null && typeof resResult.title === 'string') payload.title = resResult.title;
-                        if (resResult.duration != null && Number.isFinite(resResult.duration)) payload.duration = resResult.duration;
-                        res.end(JSON.stringify(payload));
-                      }
-                      return;
+                      const { downloadYouTubeViaEpctex } = await import('./server/apifyVideoDownload.js');
+                      ytResult = await downloadYouTubeViaEpctex(urlStr, apifyToken);
                     } catch (e) {
                       console.warn('YouTube (Apify) failed, falling back to yt-dlp:', e);
-                      // Fall through to runLocalYtDlp() below
+                    }
+                    if (ytResult) {
+                      try {
+                        const fileName = `${safeId}.mp4`;
+                        const localPath = join(downloadsDir, fileName);
+                        const isApifyStorage = (u: string) => u && (u.includes('api.apify.com') || u.includes('storage.apify.com') || u.includes('apify.com/v2/'));
+                        const fetchOpts: RequestInit = { signal: AbortSignal.timeout(120_000) };
+                        if (apifyToken && isApifyStorage(ytResult.downloadUrl)) {
+                          fetchOpts.headers = { Authorization: `Bearer ${apifyToken}` };
+                        }
+                        let fileRes = await fetch(ytResult.downloadUrl, fetchOpts);
+                        if (!fileRes.ok && fileRes.status === 403 && apifyToken && !(fetchOpts.headers && typeof fetchOpts.headers === 'object' && !Array.isArray(fetchOpts.headers) && 'Authorization' in fetchOpts.headers)) {
+                          fileRes = await fetch(ytResult.downloadUrl, { ...fetchOpts, headers: { Authorization: `Bearer ${apifyToken}` } });
+                        }
+                        if (!fileRes.ok) throw new Error(`Failed to fetch video from Apify CDN: HTTP ${fileRes.status}`);
+                        const buf = await fileRes.arrayBuffer();
+                        if (!buf.byteLength) throw new Error('Empty response from Apify download URL');
+                        writeFileSync(localPath, Buffer.from(buf));
+                        console.log('✅ YouTube: Apify run succeeded; file saved.');
+                        if (!res.headersSent) {
+                          res.statusCode = 200;
+                          res.setHeader('Content-Type', 'application/json');
+                          const payload: { url: string; title?: string; duration?: number } = { url: `/downloads/${fileName}` };
+                          if (ytResult.title != null && typeof ytResult.title === 'string') payload.title = ytResult.title;
+                          if (ytResult.duration != null && Number.isFinite(ytResult.duration)) payload.duration = ytResult.duration;
+                          res.end(JSON.stringify(payload));
+                        }
+                        return;
+                      } catch (fetchErr) {
+                        console.warn('YouTube (Apify fetch) failed, falling back to yt-dlp:', fetchErr);
+                      }
                     }
                   }
                   if (isYouTube && !apifyToken) {
