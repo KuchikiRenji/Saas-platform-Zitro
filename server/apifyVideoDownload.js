@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 
 const THENETAJI_ACTOR_ID = 'thenetaji/youtube-video-downloader';
+const EPCTEX_ACTOR_ID = 'epctex/youtube-video-downloader';
 
 function isYouTubeUrl(url) {
   if (!url || typeof url !== 'string') return false;
@@ -192,6 +193,115 @@ export async function downloadYouTubeViaApifyOnly(videoUrl, token, options = {})
 
   if (!downloadUrl) {
     throw new Error('YouTube actor did not return a download URL (dataset or key-value store).');
+  }
+
+  const videoId = getVideoIdFromUrl(trimmedUrl) || metadata?.videoInfo?.id || metadata?.id || '';
+  const idLabel = videoId ? ` (id: ${videoId})` : '';
+  if (durationSeconds != null) {
+    const m = Math.floor(durationSeconds / 60);
+    const s = Math.round(durationSeconds % 60);
+    const mmss = m > 0 ? `${m}m ${s}s` : `${s}s`;
+    console.log(`📐 VIDEO duration: ${durationSeconds}s (${mmss})${idLabel}`);
+  }
+  if (title) console.log(`📐 VIDEO title: ${title}`);
+
+  return {
+    downloadUrl,
+    title: title ?? undefined,
+    duration: durationSeconds ?? undefined,
+    metadata: metadata ?? {},
+    runId: run.id,
+    datasetId: datasetId || '',
+  };
+}
+
+/**
+ * YouTube download via Apify epctex/youtube-video-downloader only.
+ * Same interface as downloadYouTubeViaApifyOnly: returns { downloadUrl, title?, duration?, metadata, runId, datasetId }.
+ * Uses startUrls + quality; RESIDENTIAL proxy in production.
+ * @param {string} videoUrl - YouTube URL
+ * @param {string} token - APIFY_TOKEN
+ * @param {{ proxyGroups?: string[], quality?: string }} [options] - quality: 'best' | '720' | '1080' etc.
+ * @returns {Promise<{ downloadUrl: string, title?: string, duration?: number, metadata: object, runId: string, datasetId: string }>}
+ */
+export async function downloadYouTubeViaEpctex(videoUrl, token, options = {}) {
+  if (!isYouTubeUrl(videoUrl)) {
+    throw new Error('YouTube download is only supported for YouTube URLs');
+  }
+  if (!token?.trim()) {
+    throw new Error('APIFY_TOKEN is required for YouTube');
+  }
+  const trimmedUrl = videoUrl.trim();
+  const idForLog = getVideoIdFromUrl(trimmedUrl) || '(none)';
+  console.log(`[download-video] Epctex called with: url="${trimmedUrl}" videoId=${idForLog}`);
+
+  const isProduction = process.env.NODE_ENV === 'production';
+  const fromEnv = process.env.YOUTUBE_PROXY_GROUPS
+    ? process.env.YOUTUBE_PROXY_GROUPS.split(',').map((g) => g.trim()).filter(Boolean)
+    : [];
+  const proxyGroups = isProduction
+    ? ['RESIDENTIAL']
+    : (fromEnv.length ? fromEnv : ['RESIDENTIAL']);
+  const qualityOpt = options.quality ?? 'best';
+  const qualityNum = { best: '720', '1080': '1080', '720': '720', '480': '480', '360': '360' }[qualityOpt] || '720';
+
+  const client = new ApifyClient({ token });
+  const input = {
+    startUrls: [trimmedUrl],
+    quality: qualityNum,
+    proxy: {
+      useApifyProxy: true,
+      apifyProxyGroups: proxyGroups,
+    },
+  };
+
+  const run = await client.actor(EPCTEX_ACTOR_ID).call(input);
+
+  if (run.status !== 'SUCCEEDED') {
+    throw new Error(
+      `YouTube (Epctex) run failed: status ${run.status}. Check run: https://console.apify.com/actors/runs/${run.id}`
+    );
+  }
+
+  const datasetId = run.defaultDatasetId;
+  let items = [];
+  if (datasetId) {
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const { items: list } = await client.dataset(datasetId).listItems();
+      items = list || [];
+      if (items.length > 0) break;
+      if (attempt < 5) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+  }
+
+  let downloadUrl = null;
+  let title = undefined;
+  let durationSeconds = null;
+  let metadata = null;
+
+  const first = items?.[0];
+  if (first?.error) {
+    throw new Error(first.error.message || first.error || 'Epctex actor returned an error');
+  }
+  if (items?.length && first) {
+    downloadUrl = getDownloadUrlFromItem(first);
+    durationSeconds = getPlaybackDurationFromItem(first);
+    title = first.title ?? first.videoInfo?.title ?? first.videoTitle ?? first.name;
+    metadata = first;
+  }
+
+  if (!downloadUrl) {
+    const kvOut = await getOutputFromKeyValueStore(client, run);
+    if (kvOut) {
+      downloadUrl = kvOut.downloadUrl;
+      title = title ?? kvOut.title;
+      durationSeconds = durationSeconds ?? kvOut.duration;
+      metadata = metadata ?? kvOut;
+    }
+  }
+
+  if (!downloadUrl) {
+    throw new Error('Epctex actor did not return a download URL (dataset or key-value store).');
   }
 
   const videoId = getVideoIdFromUrl(trimmedUrl) || metadata?.videoInfo?.id || metadata?.id || '';

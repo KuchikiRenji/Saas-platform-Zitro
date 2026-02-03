@@ -9,9 +9,10 @@ import { Readable } from 'node:stream';
 import multer from 'multer';
 import { processRankingVideo } from './server/ffmpeg/rankingProcessor.js';
 import { processSplitScreenVideo } from './server/ffmpeg/splitScreenProcessor.js';
-import { downloadYouTubeViaApifyOnly, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
+import { downloadYouTubeViaEpctex, downloadYouTubeViaApifyOnly, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
 import { downloadViaApifyInstagram } from './server/apifyInstagramDownload.js';
 import { downloadTikTokViaYtDlpOnly } from './server/ytDlpTikTokDownload.js';
+import { downloadTikTokViaEpctex } from './server/apifyTikTokDownload.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -280,13 +281,21 @@ app.post('/api/download-video', async (req, res) => {
     const isTikTok = lowerUrl.includes('tiktok.com');
     let youtubeApifyFetchFailed = false;
 
-    // TikTok: use only yt-dlp (dedicated function; existing code unchanged).
+    // TikTok: Apify epctex/tiktok-video-downloader when APIFY_TOKEN set; else yt-dlp. On Apify failure, fall back to yt-dlp.
     if (isTikTok) {
+      if (apifyToken) {
+        try {
+          const result = await downloadTikTokViaEpctex(urlStr, safeId, downloadsDir, apifyToken);
+          return res.status(200).json({ url: `/downloads/${result.fileName}` });
+        } catch (err) {
+          console.warn('TikTok (Apify Epctex) failed, falling back to yt-dlp:', err?.message || err);
+        }
+      }
       try {
         const result = await downloadTikTokViaYtDlpOnly(urlStr, safeId, downloadsDir, __dirname);
         return res.status(200).json({ url: `/downloads/${result.fileName}` });
       } catch (err) {
-        console.error('TikTok (yt-dlp only) failed:', err?.message || err);
+        console.error('TikTok (yt-dlp) failed:', err?.message || err);
         return res.status(500).json({
           error: err?.message || 'TikTok download failed',
           code: 'TIKTOK_YTDLP_FAILED',
@@ -309,12 +318,16 @@ app.post('/api/download-video', async (req, res) => {
       });
     }
 
-    // YouTube: Apify first; send Authorization for Apify storage URLs. On CDN 403, fall back to yt-dlp if available.
-    if (apifyToken && isYouTube) {
+    // YouTube: Apify first (skip in dev when YOUTUBE_SKIP_APIFY_IN_DEV=true to use local yt-dlp only).
+    const skipApifyForYouTubeInDev = process.env.NODE_ENV !== 'production' && /^(true|1|yes)$/i.test(String(process.env.YOUTUBE_SKIP_APIFY_IN_DEV ?? '').trim());
+    if (skipApifyForYouTubeInDev && isYouTube) {
+      console.log('📥 YouTube: YOUTUBE_SKIP_APIFY_IN_DEV=true, using local yt-dlp only.');
+    }
+    if (apifyToken && isYouTube && !skipApifyForYouTubeInDev) {
       try {
         console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
-        console.log('📥 YouTube: starting Apify actor (thenetaji/youtube-video-downloader)...');
-        const result = await downloadYouTubeViaApifyOnly(urlStr, apifyToken);
+        console.log('📥 YouTube: starting Apify actor (epctex/youtube-video-downloader)...');
+        const result = await downloadYouTubeViaEpctex(urlStr, apifyToken);
         const fileName = `${safeId}.mp4`;
         const localPath = join(downloadsDir, fileName);
         const fetchOpts = { signal: AbortSignal.timeout(120_000) };
@@ -432,16 +445,22 @@ app.post('/api/download-video', async (req, res) => {
     };
 
     const hasProxy = !!(process.env.PROXY_URL?.replace(/\s+/g, '').trim().replace(/^["']|["']$/g, ''));
-    console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', urlStr, '| Proxy:', hasProxy ? 'yes' : 'no');
+    const skipProxyForYouTubeFallback = youtubeApifyFetchFailed && isYouTube;
+    if (skipProxyForYouTubeFallback) {
+      console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', urlStr, '| Proxy: no (YouTube Apify fallback)');
+    } else {
+      console.log('🔍 yt-dlp path:', ytDlpPath, '| URL:', urlStr, '| Proxy:', hasProxy ? 'yes' : 'no');
+    }
 
     const ytDlpAttempts = [['bv*+ba/b', null], ['best[height<=1080]', null]];
 
     let lastStderr = '';
     for (let i = 0; i < ytDlpAttempts.length; i++) {
       const [format, extractorArgs] = ytDlpAttempts[i];
+      const opts = skipProxyForYouTubeFallback ? { skipProxy: true } : {};
       let result;
       try {
-        result = await runYtDlp(format, extractorArgs);
+        result = await runYtDlp(format, extractorArgs, opts);
       } catch (err) {
         console.error('yt-dlp spawn error:', err);
         const error = /** @type {any} */ (err);
