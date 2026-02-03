@@ -219,7 +219,9 @@ app.use((_req, res, next) => {
   res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   next();
 });
-app.use(express.json({ limit: '2mb' }));
+// Allow larger payloads for ranking/split-screen export (multipart handled by multer; JSON/urlencoded for other routes).
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 const downloadsDir = join(__dirname, 'downloads');
 if (!existsSync(downloadsDir)) {
@@ -248,6 +250,27 @@ function isApifyStorageUrl(url) {
   if (!url || typeof url !== 'string') return false;
   const u = url.toLowerCase();
   return u.includes('api.apify.com') || u.includes('storage.apify.com') || u.includes('apify.com/v2/');
+}
+
+/** Get video duration in seconds from a local file using ffprobe. Returns null on failure. */
+function getVideoDurationFromFile(filePath) {
+  if (!filePath || !existsSync(filePath)) return null;
+  return new Promise((resolve) => {
+    const proc = spawn('ffprobe', [
+      '-v', 'error',
+      '-show_entries', 'format=duration',
+      '-of', 'default=noprint_wrappers=1:nokey=1',
+      filePath,
+    ], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    proc.stdout?.on('data', (chunk) => { out += chunk; });
+    proc.on('error', () => resolve(null));
+    proc.on('close', (code) => {
+      if (code !== 0) return resolve(null);
+      const num = parseFloat(out?.trim());
+      resolve(Number.isFinite(num) && num >= 0 ? num : null);
+    });
+  });
 }
 
 // Download remote video. Architecture: POST { url or urls: [url] } → Apify (RESIDENTIAL on Railway) → Poll run → Dataset/Key-Value → Return { url, title?, duration? }.
@@ -285,23 +308,29 @@ app.post('/api/download-video', async (req, res) => {
     // TikTok: when TIKTOK_USE_APIFY=true, try clockworks/tiktok-scraper first, then epctex, then yt-dlp. Otherwise yt-dlp only.
     const useTikTokApify = apifyToken && /^(true|1|yes)$/i.test(String(process.env.TIKTOK_USE_APIFY ?? '').trim());
     if (isTikTok) {
+      const addDuration = async (fileName) => {
+        const payload = { url: `/downloads/${fileName}` };
+        const durationSec = await getVideoDurationFromFile(join(downloadsDir, fileName));
+        if (durationSec != null && Number.isFinite(durationSec)) payload.duration = durationSec;
+        return res.status(200).json(payload);
+      };
       if (useTikTokApify) {
         try {
           const result = await downloadTikTokViaClockworks(urlStr, safeId, downloadsDir, apifyToken);
-          return res.status(200).json({ url: `/downloads/${result.fileName}` });
+          return await addDuration(result.fileName);
         } catch (err) {
           console.warn('TikTok (Apify Clockworks) failed, trying Epctex:', err?.message || err);
         }
         try {
           const result = await downloadTikTokViaEpctex(urlStr, safeId, downloadsDir, apifyToken);
-          return res.status(200).json({ url: `/downloads/${result.fileName}` });
+          return await addDuration(result.fileName);
         } catch (err) {
           console.warn('TikTok (Apify Epctex) failed, falling back to yt-dlp:', err?.message || err);
         }
       }
       try {
         const result = await downloadTikTokViaYtDlpOnly(urlStr, safeId, downloadsDir, __dirname);
-        return res.status(200).json({ url: `/downloads/${result.fileName}` });
+        return await addDuration(result.fileName);
       } catch (err) {
         console.error('TikTok (yt-dlp) failed:', err?.message || err);
         return res.status(500).json({
@@ -392,7 +421,10 @@ app.post('/api/download-video', async (req, res) => {
       console.log('📥 Downloading Instagram via Apify instagram-scraper:', urlStr);
       try {
         const { fileName } = await downloadViaApifyInstagram(urlStr, safeId, downloadsDir, apifyToken);
-        return res.status(200).json({ url: `/downloads/${fileName}` });
+        const payload = { url: `/downloads/${fileName}` };
+        const durationSec = await getVideoDurationFromFile(join(downloadsDir, fileName));
+        if (durationSec != null && Number.isFinite(durationSec)) payload.duration = durationSec;
+        return res.status(200).json(payload);
       } catch (err) {
         console.error('Apify Instagram download error:', err);
         // In production, don't fall back to yt-dlp for Instagram - it requires login cookies
@@ -536,7 +568,10 @@ app.post('/api/download-video', async (req, res) => {
       });
     }
 
-    return res.status(200).json({ url: `/downloads/${finalFileName}` });
+    const payload = { url: `/downloads/${finalFileName}` };
+    const durationSec = await getVideoDurationFromFile(join(downloadsDir, finalFileName));
+    if (durationSec != null && Number.isFinite(durationSec)) payload.duration = durationSec;
+    return res.status(200).json(payload);
   } catch (error) {
     console.error('Download endpoint error:', error);
     return res.status(500).json({ error: 'Unexpected server error' });

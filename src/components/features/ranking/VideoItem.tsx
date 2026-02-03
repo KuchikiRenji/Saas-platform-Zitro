@@ -116,13 +116,23 @@ export const VideoItem = ({
       const videoIdLog = urlToUse.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/)?.[1] ?? '';
       console.log('[download-video] Step 0 — Frontend sending: url="' + urlToUse + '" videoId=' + (videoIdLog || '(none)'));
 
+      // Timeout so mobile (e.g. background tab / throttling) doesn't leave "Downloading..." stuck for minutes.
+      const DOWNLOAD_API_TIMEOUT_MS = 3 * 60 * 1000;  // 3 minutes for server processing
+      const FETCH_VIDEO_TIMEOUT_MS = 2 * 60 * 1000;   // 2 minutes to stream the file
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), DOWNLOAD_API_TIMEOUT_MS);
+
       const response = await fetch('/api/download-video', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ url: urlToUse }),
+        signal: controller.signal,
       });
+
+      clearTimeout(timeoutId);
 
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
@@ -140,7 +150,13 @@ export const VideoItem = ({
 
       // Fetch the MP4 from the backend and convert it into a File so the
       // rest of the app can treat it like a normal uploaded file.
-      const fileResponse = await fetch(data.url);
+      const fileController = new AbortController();
+      const fileTimeoutId = setTimeout(() => fileController.abort(), FETCH_VIDEO_TIMEOUT_MS);
+
+      const fileResponse = await fetch(data.url, { signal: fileController.signal });
+
+      clearTimeout(fileTimeoutId);
+
       if (!fileResponse.ok) {
         throw new Error('Failed to load downloaded video');
       }
@@ -157,12 +173,16 @@ export const VideoItem = ({
       await handleFileSelect(mp4File, serverDuration);
     } catch (error) {
       console.error('Error processing video link:', error);
-      setIsDownloading(false);
+      const isAbort = error instanceof Error && error.name === 'AbortError';
       setValidationError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to process video link. Please try again or upload the file manually.'
+        isAbort
+          ? 'Download took too long. Please try again or upload the file manually.'
+          : error instanceof Error
+            ? error.message
+            : 'Failed to process video link. Please try again or upload the file manually.'
       );
+    } finally {
+      setIsDownloading(false);
     }
   };
 

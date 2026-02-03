@@ -1,4 +1,4 @@
-import { X, Play, Download } from 'lucide-react';
+import { X, Download } from 'lucide-react';
 interface DownloadItem {
   id: string;
   url: string;
@@ -34,16 +34,25 @@ export const VideoPreviewModal = ({
           </button>
         </div>
         <div className="relative aspect-video bg-black">
-          <img
-            src={previewItem.thumbnail}
-            alt={previewItem.title}
-            className="w-full h-full object-contain"
-          />
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="w-16 h-16 bg-white/20 backdrop-blur-sm rounded-full flex items-center justify-center">
-              <Play size={28} fill="white" className="text-white ml-1" />
+          {previewItem.downloadUrl ? (
+            <video
+              src={previewItem.downloadUrl}
+              className="w-full h-full object-contain"
+              controls
+              playsInline
+              preload="metadata"
+            />
+          ) : previewItem.thumbnail ? (
+            <img
+              src={previewItem.thumbnail}
+              alt={previewItem.title}
+              className="w-full h-full object-contain"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-zinc-500">
+              No preview
             </div>
-          </div>
+          )}
         </div>
         <div className="p-4 flex gap-3">
           <button
