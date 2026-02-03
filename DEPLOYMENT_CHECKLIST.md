@@ -14,6 +14,7 @@
 ### Features Implemented
 - ✅ Split-screen video export (server-side with FFmpeg)
 - ✅ Ranking video export with quality options (720p, 1080p, 4K)
+- ✅ Request body limits increased (50MB JSON/urlencoded; multer 100MB) to avoid 413 on ranking export
 - ✅ Dynamic text scaling based on resolution
 - ✅ Subtitle rendering with proper font sizing
 
@@ -173,6 +174,9 @@ docker run -p 3000:3000 sass-platform
 ### Option 3: Railway.app (GitHub → Railway)
 
 **See [RAILWAY_DEPLOY.md](./RAILWAY_DEPLOY.md)** for the full step-by-step guide (100MB limit fix, env vars, Apify, no yt-dlp on server).
+
+**If you get 413 (Content Too Large) on ranking export on Railway:**  
+The app now allows 50MB JSON/urlencoded and 100MB multer uploads. If 413 still occurs, the limit may be at Railway’s proxy. Options: (1) Use fewer/smaller videos per ranking export; (2) Check Railway dashboard for any “request body size” or proxy settings; (3) Consider uploading videos by URL instead of file upload to reduce request size.
 
 **`railway.json`:**
 ```json

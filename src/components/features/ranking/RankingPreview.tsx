@@ -68,30 +68,23 @@ function RankingGraphicDisplay({ rank, graphic }: { rank: number; graphic: Ranki
   const color = RANKING_STYLE_COLORS[graphic.style] || '#3b82f6';
   const Icon = RANKING_ICONS[graphic.style] || Hash;
   
-  // Calculate position (using percentage-based positioning)
-  // Constrain to top area to avoid overlapping with video
-  const getPositionStyle = () => {
-    const sizePercent = (graphic.size / 1080) * 100; // Assuming base width of 1080px
-    const padding = sizePercent * 0.2;
-    // Constrain to top 30% of container to avoid video area overlap
-    const maxTopPercent = 30;
-    
+  // Position to match export (rankingGraphicsUtils.getRankingPosition): same corners and center.
+  const getPositionStyle = (): React.CSSProperties => {
+    const sizePercent = (graphic.size / 1080) * 100;
+    const paddingPercent = Math.max(sizePercent * 0.2, 1.5); // ~same ratio as export, min 1.5%
     switch (graphic.position) {
       case 'top-left':
-        return { top: `${Math.min(padding, maxTopPercent)}%`, left: `${padding}%` };
+        return { top: `${paddingPercent}%`, left: `${paddingPercent}%` };
       case 'top-right':
-        return { top: `${Math.min(padding, maxTopPercent)}%`, right: `${padding}%` };
+        return { top: `${paddingPercent}%`, right: `${paddingPercent}%` };
       case 'bottom-left':
-        // For bottom positions, place in top area instead to avoid video overlap
-        return { top: `${Math.min(padding + 5, maxTopPercent)}%`, left: `${padding}%` };
+        return { bottom: `${paddingPercent}%`, left: `${paddingPercent}%` };
       case 'bottom-right':
-        // For bottom positions, place in top area instead to avoid video overlap
-        return { top: `${Math.min(padding + 5, maxTopPercent)}%`, right: `${padding}%` };
+        return { bottom: `${paddingPercent}%`, right: `${paddingPercent}%` };
       case 'center':
-        // Center in top area, not full container
-        return { top: `${maxTopPercent / 2}%`, left: '50%', transform: 'translate(-50%, -50%)' };
+        return { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' };
       default:
-        return { top: `${Math.min(padding, maxTopPercent)}%`, left: `${padding}%` };
+        return { top: `${paddingPercent}%`, left: `${paddingPercent}%` };
     }
   };
 

@@ -1,6 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
-import { downloadVideo } from '../../../utils/videoDownload';
 import { TikTokIcon, YouTubeIcon, InstagramIcon } from '../../shared/SocialIcons';
 import { UrlInputSection } from './UrlInputSection';
 import { VideoInfoCard } from './VideoInfoCard';
@@ -121,35 +120,46 @@ export const VideoDownloader = ({ onBack, platform }: VideoDownloaderProps) => {
     setIsFetching(true);
     setErrorMessage(null);
     try {
-      const result = await downloadVideo({
-        url,
-        platform,
-        quality: selectedQuality,
+      const response = await fetch('/api/download-video', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim() }),
       });
-      if (result.success) {
-        const newItem: DownloadItem = {
-          id: `item_${Date.now()}`,
-          url,
-          title: result.title || `${config.name} Video - ${new Date().toLocaleDateString()}`,
-          thumbnail: result.thumbnail || '',
-          duration: result.duration || '0:30',
-          status: 'pending',
-          progress: 0,
-          selectedQuality,
-          downloadUrl: result.downloadUrl,
-        };
-        setDownloadItems((prev) => [newItem, ...prev]);
-        setUrl('');
-        setIsValidUrl(null);
-      } else {
-        setErrorMessage(result.error || 'Failed to fetch video information');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setErrorMessage(data.error || 'Failed to download video');
+        return;
       }
+      if (!data.url) {
+        setErrorMessage('Download did not return a video URL');
+        return;
+      }
+      const fileUrl = data.url.startsWith('http') ? data.url : `${window.location.origin}${data.url}`;
+      const durationSec = typeof data.duration === 'number' && Number.isFinite(data.duration) ? data.duration : undefined;
+      const durationStr =
+        durationSec != null
+          ? `${Math.floor(durationSec / 60)}:${String(Math.floor(durationSec % 60)).padStart(2, '0')}`
+          : '0:00';
+      const newItem: DownloadItem = {
+        id: `item_${Date.now()}`,
+        url,
+        title: data.title || `${config.name} Video`,
+        thumbnail: '',
+        duration: durationStr,
+        status: 'pending',
+        progress: 0,
+        selectedQuality,
+        downloadUrl: fileUrl,
+      };
+      setDownloadItems((prev) => [newItem, ...prev]);
+      setUrl('');
+      setIsValidUrl(null);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'An unexpected error occurred');
     } finally {
       setIsFetching(false);
     }
-  }, [url, isValidUrl, selectedQuality, config.name, platform, requireSubscription]);
+  }, [url, isValidUrl, config.name, requireSubscription]);
 
   const handleStartDownload = useCallback((itemId: string) => {
     const item = downloadItems.find((i) => i.id === itemId);

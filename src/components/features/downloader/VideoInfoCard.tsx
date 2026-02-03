@@ -39,11 +39,17 @@ export const VideoInfoCard = ({
           className="relative w-24 h-16 sm:w-32 sm:h-20 bg-zinc-800 rounded-lg overflow-hidden shrink-0 group"
           type="button"
         >
-          <img
-            src={item.thumbnail}
-            alt={item.title}
-            className="w-full h-full object-cover"
-          />
+          {item.thumbnail ? (
+            <img
+              src={item.thumbnail}
+              alt={item.title}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-zinc-500">
+              <FileVideo size={24} />
+            </div>
+          )}
           <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
             <Play size={20} fill="white" className="text-white" />
           </div>
