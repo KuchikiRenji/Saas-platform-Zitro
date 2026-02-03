@@ -11,12 +11,143 @@ import { processRankingVideo } from './server/ffmpeg/rankingProcessor.js';
 import { processSplitScreenVideo } from './server/ffmpeg/splitScreenProcessor.js';
 import { downloadYouTubeViaEpctex, downloadYouTubeViaApifyOnly, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
 import { downloadViaApifyInstagram } from './server/apifyInstagramDownload.js';
-import { downloadTikTokViaYtDlpOnly } from './server/ytDlpTikTokDownload.js';
 import { downloadTikTokViaEpctex } from './server/apifyTikTokDownload.js';
-import { downloadTikTokViaClockworks } from './server/clockworksTikTokDownload.js';
+import { ApifyClient } from 'apify-client';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+
+// --- Inlined TikTok downloaders (no separate server/*.js dependency for Railway) ---
+function resolveYtDlpPath(projectRoot) {
+  const venvWin = join(projectRoot, 'public', 'venv', 'Scripts', 'yt-dlp.exe');
+  const venvUnix = join(projectRoot, 'public', 'venv', 'bin', 'yt-dlp');
+  const candidates = [venvWin, venvUnix, '/usr/bin/yt-dlp', '/usr/local/bin/yt-dlp', 'yt-dlp'];
+  for (const p of candidates) {
+    if (p === 'yt-dlp') return p;
+    if (existsSync(p)) return p;
+  }
+  return 'yt-dlp';
+}
+
+async function downloadTikTokViaYtDlpOnly(urlStr, safeId, downloadsDir, projectRoot) {
+  const ytDlpPath = resolveYtDlpPath(projectRoot || __dirname);
+  const outputTemplate = join(downloadsDir, `${safeId}.%(ext)s`);
+  const runOne = (format) =>
+    new Promise((resolve, reject) => {
+      const args = ['-f', format, '--merge-output-format', 'mp4', '-o', outputTemplate, urlStr.trim()];
+      const cookiesPath = join(projectRoot || __dirname, 'cookies.txt');
+      const ytCookiesPath = join(projectRoot || __dirname, 'youtube_cookies.txt');
+      if (existsSync(cookiesPath)) args.push('--cookies', cookiesPath);
+      else if (existsSync(ytCookiesPath)) args.push('--cookies', ytCookiesPath);
+      const proxyUrl = process.env.PROXY_URL?.replace(/\s+/g, '').trim()?.replace(/^["']|["']$/g, '');
+      if (proxyUrl) args.push('--proxy', proxyUrl);
+      const useImpersonate = /^(true|1|yes)$/i.test(String(process.env.TIKTOK_USE_IMPERSONATE ?? '').trim());
+      if (useImpersonate) args.push('--impersonate', 'chrome');
+      const child = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stderr = '';
+      child.stderr?.on('data', (chunk) => { stderr += chunk.toString(); });
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code: code ?? -1, stderr }));
+    });
+  const attempts = ['bv*+ba/b', 'best[height<=1080]'];
+  let lastStderr = '';
+  for (const format of attempts) {
+    const { code, stderr } = await runOne(format);
+    lastStderr = stderr || '';
+    if (code === 0) {
+      const files = readdirSync(downloadsDir);
+      const prefix = `${safeId}.`;
+      const found = files.find((name) => name.startsWith(prefix) && name.toLowerCase().endsWith('.mp4'));
+      if (found) return { fileName: found };
+    }
+  }
+  throw new Error(lastStderr?.slice(0, 400) || 'TikTok download via yt-dlp failed');
+}
+
+function getClockworksDownloadUrlFromItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  const candidates = [item.videoUrl, item.video_url, item.downloadUrl, item.download_url, item.downloadLink, item.directUrl, item.url].filter(Boolean);
+  for (const u of candidates) {
+    if (typeof u === 'string' && u.startsWith('http')) return u;
+  }
+  const mediaUrls = item.mediaUrls;
+  if (Array.isArray(mediaUrls) && mediaUrls.length > 0) {
+    const first = mediaUrls[0];
+    const link = typeof first === 'string' ? first : first?.downloadLink ?? first?.url;
+    if (link && typeof link === 'string' && link.startsWith('http')) return link;
+  }
+  return null;
+}
+
+async function downloadTikTokViaClockworks(urlStr, safeId, downloadsDir, token) {
+  if (!urlStr || typeof urlStr !== 'string' || !urlStr.toLowerCase().includes('tiktok.com')) {
+    throw new Error('TikTok download is only supported for TikTok URLs');
+  }
+  if (!token?.trim()) throw new Error('APIFY_TOKEN is required for TikTok Clockworks download');
+  const trimmedUrl = urlStr.trim();
+  console.log('[download-video] TikTok Clockworks: url="' + trimmedUrl + '"');
+  const client = new ApifyClient({ token });
+  const input = { postURLs: [trimmedUrl], shouldDownloadVideos: true, resultsPerPage: 1, scrapeRelatedVideos: false };
+  const run = await client.actor('clockworks/tiktok-scraper').call(input);
+  if (run.status !== 'SUCCEEDED') {
+    throw new Error(`TikTok (Clockworks) run failed: status ${run.status}`);
+  }
+  let downloadUrl = null;
+  const datasetId = run.defaultDatasetId;
+  if (datasetId) {
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const { items: list } = await client.dataset(datasetId).listItems();
+      const items = list || [];
+      if (items.length > 0) {
+        const first = items[0];
+        if (first?.error) throw new Error(first.error.message || first.error || 'Clockworks returned an error');
+        downloadUrl = getClockworksDownloadUrlFromItem(first);
+        if (downloadUrl) break;
+      }
+      if (attempt < 5) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+  }
+  if (!downloadUrl && run.defaultKeyValueStoreId) {
+    const store = client.keyValueStore(run.defaultKeyValueStoreId);
+    const listResult = await store.listKeys();
+    const keys = listResult?.items ?? [];
+    for (const k of keys) {
+      const key = typeof k === 'string' ? k : k?.key;
+      if (!key) continue;
+      const record = await store.getRecord(key);
+      const value = record?.value;
+      if (value instanceof Buffer && value.length > 0) {
+        const fileName = `${safeId}.mp4`;
+        writeFileSync(join(downloadsDir, fileName), value);
+        return { fileName };
+      }
+      if (typeof value === 'string' && value.startsWith('http')) { downloadUrl = value; break; }
+      if (typeof value === 'object' && value !== null) {
+        const u = value.downloadUrl ?? value.download_url ?? value.videoUrl ?? value.url;
+        if (u && typeof u === 'string' && u.startsWith('http')) { downloadUrl = u; break; }
+      }
+    }
+  }
+  if (!downloadUrl) throw new Error('Clockworks TikTok actor did not return a download URL.');
+  const fileName = `${safeId}.mp4`;
+  const localPath = join(downloadsDir, fileName);
+  const fetchOpts = { signal: AbortSignal.timeout(120_000) };
+  if (token && (downloadUrl.includes('api.apify.com') || downloadUrl.includes('storage.apify.com') || downloadUrl.includes('apify.com/v2/'))) {
+    fetchOpts.headers = { Authorization: `Bearer ${token}` };
+  }
+  const res = await fetch(downloadUrl, fetchOpts);
+  if (!res.ok && res.status === 403 && token && !fetchOpts.headers?.Authorization) {
+    const retry = await fetch(downloadUrl, { ...fetchOpts, headers: { Authorization: `Bearer ${token}` } });
+    if (retry.ok && retry.body) {
+      await pipeline(Readable.fromWeb(retry.body), createWriteStream(localPath));
+      return { fileName };
+    }
+  }
+  if (!res.ok) throw new Error(`Failed to fetch TikTok video: HTTP ${res.status}`);
+  if (!res.body) throw new Error('Empty response from TikTok download URL');
+  await pipeline(Readable.fromWeb(res.body), createWriteStream(localPath));
+  return { fileName };
+}
 
 // Enhanced font path helper with bold/italic support
 const getFontPath = (family = 'Arial', bold = false, italic = false) => {
