@@ -27,6 +27,24 @@ const getScoreColor = (score: number) => {
   return 'text-red-400';
 };
 
+/** Get caption text for current playback time (absolute time in full video). Falls back to nearest segment. */
+function getCaptionForTime(
+  transcriptSegments: { start: number; end: number; text: string }[],
+  absoluteTimeSeconds: number
+): string | null {
+  if (!transcriptSegments?.length) return null;
+  const exact = transcriptSegments.find(
+    (s) => s.start <= absoluteTimeSeconds && absoluteTimeSeconds <= s.end
+  );
+  if (exact?.text?.trim()) return exact.text.trim();
+  const sorted = [...transcriptSegments].sort((a, b) => a.start - b.start);
+  const nearest = sorted.reduce((best, s) => {
+    const dist = Math.min(Math.abs(absoluteTimeSeconds - s.start), Math.abs(absoluteTimeSeconds - s.end));
+    return dist < best.dist ? { seg: s, dist } : best;
+  }, { seg: sorted[0], dist: Infinity } as { seg: { text: string }; dist: number });
+  return nearest?.seg?.text?.trim() ?? null;
+}
+
 export const AutoClipping = ({ onBack }: AutoClippingProps) => {
   const { t } = useTranslation();
   const { state, setState, updateState, fileInputRef, videoRef, previewVideoRef } = useAutoClippingState();
@@ -82,6 +100,7 @@ export const AutoClipping = ({ onBack }: AutoClippingProps) => {
               startTimeSeconds: startTime,
               endTimeSeconds: endTime,
               duration: formatTimeDisplay(endTime - startTime),
+              userEditedBoundaries: { startTime, endTime },
             }
           : clip
       ),
@@ -300,16 +319,53 @@ export const AutoClipping = ({ onBack }: AutoClippingProps) => {
             />
             <div className="w-full lg:w-[350px] border-b lg:border-b-0 lg:border-l border-white/5 bg-surface-darkest flex flex-col order-1 lg:order-2 h-[250px] sm:h-[300px] lg:h-auto">
               <div className="flex-1 flex items-center justify-center p-4">
-                <div className="w-full max-w-[200px] lg:max-w-none aspect-[9/16] bg-zinc-900 rounded-lg overflow-hidden relative max-h-[180px] sm:max-h-[220px] lg:max-h-[400px]">
+                <div
+                  className="w-full max-w-[200px] lg:max-w-none bg-zinc-900 rounded-lg overflow-hidden relative max-h-[180px] sm:max-h-[220px] lg:max-h-[400px] flex items-center justify-center"
+                  style={
+                    state.previewVideoAspect != null
+                      ? { aspectRatio: state.previewVideoAspect }
+                      : { aspectRatio: 9 / 16 }
+                  }
+                >
                   {state.previewClip && state.uploadedVideoUrl ? (
-                    <video
-                      ref={previewVideoRef}
-                      src={state.uploadedVideoUrl}
-                      className="w-full h-full object-cover"
-                      muted={state.isMuted}
-                      playsInline
-                      crossOrigin="anonymous"
-                    />
+                    <>
+                      <video
+                        ref={previewVideoRef}
+                        src={state.uploadedVideoUrl}
+                        className="w-full h-full object-contain"
+                        muted={state.isMuted}
+                        playsInline
+                        crossOrigin="anonymous"
+                        onLoadedMetadata={(e) => {
+                          const v = e.currentTarget;
+                          if (v.videoWidth && v.videoHeight) {
+                            updateState({ previewVideoAspect: v.videoWidth / v.videoHeight });
+                          }
+                        }}
+                      />
+                      {state.transcriptSegments.length > 0 && (() => {
+                        const absoluteTime = state.previewClip!.startTimeSeconds + state.currentTime;
+                        const caption = getCaptionForTime(state.transcriptSegments, absoluteTime);
+                        if (!caption) return null;
+                        const parts = caption.split(/\s+/).filter(Boolean);
+                        const firstWord = parts[0] ?? '';
+                        const rest = parts.slice(1).join(' ');
+                        return (
+                          <div className="absolute bottom-4 left-0 right-0 flex justify-center px-2 pointer-events-none">
+                            <div className="inline-flex flex-wrap justify-center gap-x-1 rounded px-3 py-1.5 bg-black/60 border border-white/20 text-center shadow-lg max-w-[90%]">
+                              {parts.length > 1 ? (
+                                <>
+                                  <span className="text-white font-medium">{firstWord}</span>
+                                  <span className="text-green-400 font-medium">{rest}</span>
+                                </>
+                              ) : (
+                                <span className="text-white font-medium">{caption}</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </>
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center">
                       <div className="text-center">

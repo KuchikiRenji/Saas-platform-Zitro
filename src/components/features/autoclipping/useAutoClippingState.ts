@@ -3,6 +3,13 @@ import { GeneratedClip } from './clipHelpers';
 
 export type TabType = 'upload' | 'clips';
 
+/** Transcript segment for caption overlay (start/end in seconds) */
+export interface TranscriptSegmentCaption {
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface AutoClippingState {
   activeTab: TabType;
   videoLink: string;
@@ -21,6 +28,10 @@ export interface AutoClippingState {
   currentTime: number;
   isExtracting: boolean;
   extractionProgress: number;
+  /** Transcript segments for caption overlay during preview */
+  transcriptSegments: TranscriptSegmentCaption[];
+  /** Preview video dimensions (set on loadedmetadata) so container can match aspect */
+  previewVideoAspect: number | null;
 }
 
 const INITIAL_STATE: AutoClippingState = {
@@ -41,6 +52,8 @@ const INITIAL_STATE: AutoClippingState = {
   currentTime: 0,
   isExtracting: false,
   extractionProgress: 0,
+  transcriptSegments: [],
+  previewVideoAspect: null,
 };
 
 export const useAutoClippingState = () => {
@@ -86,6 +99,7 @@ export const useAutoClippingState = () => {
       setState(prev => ({
         ...prev,
         uploadedVideoUrl: null,
+        previewVideoAspect: null,
       }));
     }
   }, [state.uploadedFile]);

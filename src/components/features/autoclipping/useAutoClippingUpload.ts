@@ -6,10 +6,12 @@ import { TIMING } from '../../../constants/timing';
 import { transcriptionService } from '../../../services/api/transcriptionService';
 import { clipReasoningService } from '../../../services/api/clipReasoningService';
 import { ffmpegEngine } from '../../../lib/ffmpegEngine';
+import { refineBoundariesWithSilence } from '../../../lib/silenceBoundaries';
 import {
   generateClipsFromAudio,
   generateFallbackClipsForFile,
   GeneratedClip,
+  clipQualityValidator,
 } from './clipHelpers';
 
 /**
@@ -247,9 +249,19 @@ export const useAutoClippingUpload = ({
         updateState({ analysisProgress: 70 });
         console.log(`✅ Transcription complete: ${transcription.text.length} characters`);
         
-        // 3. Find Viral Moments using LLM
+        // 3. Find Viral Moments using LLM (structured segments with index for accurate boundaries)
         console.log('🧠 Finding viral moments...');
-        const viralMoments = await clipReasoningService.findViralMoments(transcription.text, duration);
+        const segments = transcription.segments?.map((s, i) => ({
+          index: i,
+          start: s.start,
+          end: s.end,
+          text: s.text || '',
+        }));
+        const viralMoments = await clipReasoningService.findViralMoments(
+          transcription.text,
+          duration,
+          segments
+        );
         updateState({ analysisProgress: 90 });
         console.log(`✅ Found ${viralMoments.length} viral moments`);
         
@@ -261,28 +273,93 @@ export const useAutoClippingUpload = ({
           duration: `${Math.floor(Math.max(1, m.end - m.start))}s`,
           score: Math.min(100, Math.max(0, m.score)),
           thumbnail: '',
-          reason: m.reason
+          reason: m.reason,
+          rawLLMBoundaries:
+            m.startSegmentIndex != null && m.endSegmentIndex != null
+              ? { startIdx: m.startSegmentIndex, endIdx: m.endSegmentIndex }
+              : undefined,
         }));
 
-        // Filter out invalid clips
+        // Refine boundaries with silence detection (snap to nearest silence ±500ms, max 1s extension)
+        try {
+          const arrayBuffer = await audioFile.arrayBuffer();
+          const audioCtx = new AudioContext();
+          const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+          await audioCtx.close();
+          clips = clips.map((c) => {
+            const { startTime, endTime } = refineBoundariesWithSilence(
+              audioBuffer,
+              c.startTimeSeconds,
+              c.endTimeSeconds,
+              { searchWindowMs: 500, maxExtensionSeconds: 1 }
+            );
+            const durSec = Math.max(0.1, endTime - startTime);
+            return {
+              ...c,
+              startTimeSeconds: startTime,
+              endTimeSeconds: endTime,
+              duration: `${Math.floor(durSec)}s`,
+              refinedBoundaries: { startTime, endTime },
+            };
+          });
+        } catch (e) {
+          console.warn('Silence boundary refinement skipped:', e);
+          clips = clips.map((c) => ({
+            ...c,
+            refinedBoundaries: { startTime: c.startTimeSeconds, endTime: c.endTimeSeconds },
+          }));
+        }
+
+        // Filter out invalid clips (time range)
         clips = clips.filter(c => 
           c.endTimeSeconds > c.startTimeSeconds && 
           c.startTimeSeconds >= 0 && 
           c.endTimeSeconds <= duration
         );
 
+        // Quality filter: reject mid-sentence, fragments, too few segments, mostly filler
+        const segmentsForValidation = transcription.segments?.map((s) => ({
+          start: s.start,
+          end: s.end,
+          text: s.text ?? '',
+        })) ?? [];
+        clips = clips.filter((c) => clipQualityValidator(c, segmentsForValidation));
+
         if (clips.length === 0) {
-          console.log('⚠️ No valid clips from LLM, using fallback');
+          console.log('⚠️ No valid clips from LLM (or all failed quality check), using fallback');
           clips = generateFallbackClipsForFile(duration);
         }
       }
 
       updateState({ analysisProgress: 100 });
+      const transcriptForCaptions = transcription.segments?.map((s) => ({
+        start: s.start,
+        end: s.end,
+        text: s.text ?? '',
+      })) ?? [];
+      if (transcriptForCaptions.length > 0) {
+        console.log('\n%c📜 CLIPPING VIDEO TRANSCRIPT (full)', 'font-weight:bold; font-size:12px;');
+        console.log('---');
+        transcriptForCaptions.forEach((s) => {
+          console.log(`[${s.start.toFixed(1)}s - ${s.end.toFixed(1)}s] ${s.text}`);
+        });
+        console.log('---');
+        clips.forEach((clip, i) => {
+          const inRange = transcriptForCaptions.filter(
+            (seg) => seg.start < clip.endTimeSeconds && seg.end > clip.startTimeSeconds
+          );
+          const text = inRange.map((seg) => seg.text).join(' ').trim() || '(no transcript in range)';
+          console.log(`\n%c📌 CLIP #${i + 1} "${clip.title}" (${clip.startTimeSeconds.toFixed(1)}s - ${clip.endTimeSeconds.toFixed(1)}s)`, 'color:#0ea5e9;');
+          console.log(`   Text: ${text}`);
+        });
+        console.log('');
+      }
       setTimeout(() => {
         updateState({
           isAnalyzing: false,
           activeTab: 'clips',
           generatedClips: clips,
+          transcriptSegments: transcriptForCaptions,
         });
         onAnalysisComplete(clips);
       }, TIMING.DELAY_MS.MEDIUM);
