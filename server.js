@@ -495,8 +495,8 @@ app.post('/api/download-video', async (req, res) => {
       let result = null;
       try {
         console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
-        console.log('📥 YouTube: starting Apify actor (epctex/youtube-video-downloader)...');
-        result = await downloadYouTubeViaEpctex(urlStr, apifyToken);
+        console.log('📥 YouTube: starting Apify actor (thenetaji/youtube-video-downloader)...');
+        result = await downloadYouTubeViaApifyOnly(urlStr, apifyToken);
       } catch (err) {
         if (ytDlpAvailableEarly) {
           console.warn('YouTube (Apify) failed, falling back to yt-dlp:', err?.message || err);

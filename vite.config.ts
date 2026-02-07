@@ -183,14 +183,14 @@ export default defineConfig(({ mode }) => {
                   if (skipApifyForYouTubeInDev && isYouTube) {
                     console.log('📥 YouTube: YOUTUBE_SKIP_APIFY_IN_DEV=true, using local yt-dlp only.');
                   }
-                  // YouTube: Apify epctex/youtube-video-downloader only (unless YOUTUBE_SKIP_APIFY_IN_DEV=true).
+                  // YouTube: Apify thenetaji/youtube-video-downloader only (unless YOUTUBE_SKIP_APIFY_IN_DEV=true).
                   if (apifyToken && isYouTube && !skipApifyForYouTubeInDev) {
                     let ytResult: { downloadUrl: string; title?: string; duration?: number } | null = null;
                     try {
                       console.log('[download-video] Step 2 — Sending to Apify: url="' + urlStr + '"');
-                      console.log('📥 YouTube: starting Apify actor (epctex/youtube-video-downloader)...');
-                      const { downloadYouTubeViaEpctex } = await import('./server/apifyVideoDownload.js');
-                      ytResult = await downloadYouTubeViaEpctex(urlStr, apifyToken);
+                      console.log('📥 YouTube: starting Apify actor (thenetaji/youtube-video-downloader)...');
+                      const { downloadYouTubeViaApifyOnly } = await import('./server/apifyVideoDownload.js');
+                      ytResult = await downloadYouTubeViaApifyOnly(urlStr, apifyToken);
                     } catch (e) {
                       console.warn('YouTube (Apify) failed, falling back to yt-dlp:', e);
                     }
