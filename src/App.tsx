@@ -26,8 +26,8 @@ import { DESIGN_TOKENS, CREATE_OPTIONS, CSS_CUSTOM_PROPERTIES } from './constant
 import { BottomSheet } from './components/shared/BottomSheet';
 import { buildUrl, resolveViewFromLocation, resolveCreationMode, type ViewType, type CreationMode } from './constants/routes';
 
-// Views that are publicly accessible (no auth required to view)
-// Auth is only required when actually using AI features (handled in individual components)
+// Views that are publicly accessible (no auth required to view).
+// Users can see all features when they click "Start Creating for Free"; paywall/pricing applies when they use a feature.
 const PUBLIC_VIEWS: ViewType[] = [
   'landing',
   'login',
@@ -40,7 +40,6 @@ const PUBLIC_VIEWS: ViewType[] = [
   'home',
   'library',
   'profile',
-  // All feature views - users can browse but auth required for AI usage
   'edit-video',
   'create-story',
   'create-image',
@@ -110,7 +109,6 @@ const ProtectedViewWrapper: React.FC<{ children: React.ReactNode; currentView: V
   const { t } = useTranslation();
 
   const isPublic = PUBLIC_VIEWS.includes(currentView);
-  
   // Only admin dashboard requires auth
   const requiresAuth = currentView === 'clash';
 

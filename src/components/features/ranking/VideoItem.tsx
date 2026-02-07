@@ -5,6 +5,7 @@ import { ClipTimingControl } from './ClipTimingControl';
 import { CaptionEditor } from './CaptionEditor';
 import { validateVideoFile, validateVideoURL } from './validation';
 import { useTranslation } from '../../../hooks/useTranslation';
+import { usePaywall } from '../../../hooks/usePaywall';
 
 const TikTokIcon = ({ className }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
@@ -40,6 +41,7 @@ export const VideoItem = ({
   onDelete,
 }: VideoItemProps) => {
   const { t } = useTranslation();
+  const { requireLoginOrSubscription } = usePaywall();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -96,6 +98,9 @@ export const VideoItem = ({
     // Use current input value so we never send a stale URL (parent state can lag after paste/type).
     const urlToUse = (linkInputRef.current?.value ?? video.link ?? '').trim();
     if (!urlToUse) return;
+
+    // Direct non-logged-in users to login, non-subscribed to pricing (same as video downloader)
+    if (!requireLoginOrSubscription('Video Ranking')) return;
 
     // Re-validate before sending to backend
     const validation = validateVideoURL(urlToUse);

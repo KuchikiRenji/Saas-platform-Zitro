@@ -55,7 +55,7 @@ const INITIAL_TEXT_FORMAT: RichTextFormat = {
 };
 export const VideoRanking = ({ onBack }: VideoRankingProps) => {
   const { t } = useTranslation();
-  const { requireSubscription } = usePaywall();
+  const { requireLoginOrSubscription } = usePaywall();
   const [config, setConfig] = useState<RankingConfig>(INITIAL_CONFIG);
   const [textFormat, setTextFormat] = useState<RichTextFormat>(INITIAL_TEXT_FORMAT);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -167,7 +167,8 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       return;
     }
 
-    if (!requireSubscription('Video Ranking')) {
+    // Direct non-logged-in users to login, non-subscribed to pricing (same as video download)
+    if (!requireLoginOrSubscription('Video Ranking')) {
       return;
     }
     
