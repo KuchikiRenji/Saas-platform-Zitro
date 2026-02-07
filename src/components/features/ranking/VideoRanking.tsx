@@ -55,7 +55,7 @@ const INITIAL_TEXT_FORMAT: RichTextFormat = {
 };
 export const VideoRanking = ({ onBack }: VideoRankingProps) => {
   const { t } = useTranslation();
-  const { requireLoginOrSubscription } = usePaywall();
+  const { requireFeatureAccess } = usePaywall();
   const [config, setConfig] = useState<RankingConfig>(INITIAL_CONFIG);
   const [textFormat, setTextFormat] = useState<RichTextFormat>(INITIAL_TEXT_FORMAT);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -167,10 +167,7 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       return;
     }
 
-    // Direct non-logged-in users to login, non-subscribed to pricing (same as video download)
-    if (!requireLoginOrSubscription('Video Ranking')) {
-      return;
-    }
+    if (!requireFeatureAccess('video-ranking', 'Video Ranking')) return;
     
     setIsGenerating(true);
     setExportedBlob(null);
@@ -757,9 +754,10 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         for (let i = 0; i < videoSources.length; i++) {
           if (videoSources[i].link) {
             try {
+              const authHeaders = await import('../../../lib/apiAuth').then((m) => m.getAuthHeaders());
               const downloadResponse = await fetch('/api/download-video', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...authHeaders },
                 body: JSON.stringify({ url: videoSources[i].link })
               });
 
@@ -838,8 +836,10 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       const timeoutId = setTimeout(() => abortController.abort(), exportTimeoutMs);
       let response: Response;
       try {
+        const authHeaders = await import('../../../lib/apiAuth').then((m) => m.getAuthHeaders());
         response = await fetch('/api/export-ranking-video', {
           method: 'POST',
+          headers: authHeaders,
           body: formData,
           signal: abortController.signal,
         });

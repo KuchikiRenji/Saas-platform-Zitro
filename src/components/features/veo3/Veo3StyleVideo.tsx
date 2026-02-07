@@ -14,7 +14,7 @@ const AI_VIDEO_CREDIT_COST = 50;
 
 export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
   const { t } = useTranslation();
-  const { navigateToPricing } = usePaywall();
+  const { requireFeatureAccess, navigateToPricing } = usePaywall();
   const { user, session } = useAuth();
   const { checkCanAfford } = useCredits();
   
@@ -105,20 +105,9 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
       return;
     }
 
-    // Step 1: Check if user is authenticated (has valid session/token)
-    const hasUser = !!user;
-    const hasValidSession = !!session?.access_token;
-    const isAuthenticated = hasUser && hasValidSession;
+    if (!requireFeatureAccess('veo3-video', 'AI Video')) return;
 
-    if (!isAuthenticated) {
-      // User is not logged in - navigate to login page
-      window.dispatchEvent(new CustomEvent('app:navigate', { 
-        detail: { view: 'login', search: '?reason=paywall' } 
-      }));
-      return;
-    }
-
-    // Step 2: User is authenticated - check credits
+    // Check credits
     if (!checkCanAfford(AI_VIDEO_CREDIT_COST)) {
       // Credits insufficient - navigate to pricing page
       navigateToPricing();
@@ -177,7 +166,7 @@ export const Veo3StyleVideo = ({ onBack }: Veo3StyleVideoProps) => {
       // Don't reset progress immediately - let user see the result
       // Progress will reset when component unmounts or new generation starts
     }
-  }, [prompt, generatedVideoUrl, t, model, durationSeconds, aspectRatio, user, session, checkCanAfford, navigateToPricing]);
+  }, [prompt, generatedVideoUrl, t, model, durationSeconds, aspectRatio, checkCanAfford, navigateToPricing, requireFeatureAccess]);
 
   const handleDownload = useCallback(() => {
     if (!generatedVideoUrl) return;

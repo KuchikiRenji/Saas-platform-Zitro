@@ -67,9 +67,10 @@ const downloadVideoFromUrl = async (
 ): Promise<File> => {
   onProgress?.('Connecting to server...');
   
+  const authHeaders = await import('../../../lib/apiAuth').then((m) => m.getAuthHeaders());
   const response = await fetch('/api/download-video', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders },
     body: JSON.stringify({ url }),
   });
 
@@ -113,7 +114,7 @@ export const useAutoClippingUpload = ({
   videoRef,
   onAnalysisComplete,
 }: UseAutoClippingUploadProps) => {
-  const { requireSubscription } = usePaywall();
+  const { requireFeatureAccess } = usePaywall();
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     updateState({ isDragging: true });
@@ -155,7 +156,7 @@ export const useAutoClippingUpload = ({
     }
 
     // Check subscription - this will show paywall if needed
-    const hasSubscription = requireSubscription('Auto Clipping');
+    const hasSubscription = requireFeatureAccess('auto-clipping', 'Auto Clipping');
     console.log('🔐 Subscription check result:', hasSubscription);
     if (!hasSubscription) {
       console.log('❌ Subscription required, showing paywall');
@@ -422,7 +423,7 @@ export const useAutoClippingUpload = ({
         });
       }
     }
-  }, [state.uploadedFile, state.videoLink, updateState, videoRef, onAnalysisComplete, requireSubscription]);
+  }, [state.uploadedFile, state.videoLink, updateState, videoRef, onAnalysisComplete, requireFeatureAccess]);
 
   return {
     handleDragOver,

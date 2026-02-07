@@ -37,7 +37,8 @@ export const VIEW_PATHS: Record<ViewType, string> = {
   'audio-balancer': '/audio-balancer',
   'speech-enhancer': '/speech-enhancer',
   'veo3-video': '/veo3-video',
-  'clash': '/clash'
+  'clash': '/clash',
+  'coming-soon': '/coming-soon',
 };
 
 export const normalizePath = (path: string): string => {

@@ -16,10 +16,14 @@ import {
   Signup,
   ForgotPassword,
   ResetPassword,
+  ComingSoon,
   ErrorBoundary,
   MobileBottomNav,
   PaywallModal
 } from './components';
+import { usePaywall } from './hooks/usePaywall';
+import { useSubscription } from './hooks/useSubscription';
+import { FEATURE_VIEWS, isAllowedFeatureView } from './constants/access';
 import { AuthCallback } from './components/pages/auth/AuthCallback';
 import { PageContainer } from './components/common/layout';
 import { DESIGN_TOKENS, CREATE_OPTIONS, CSS_CUSTOM_PROPERTIES } from './constants';
@@ -40,6 +44,7 @@ const PUBLIC_VIEWS: ViewType[] = [
   'home',
   'library',
   'profile',
+  'coming-soon',
   'edit-video',
   'create-story',
   'create-image',
@@ -106,24 +111,39 @@ const CreateBottomSheet = ({ isOpen, onClose, onNavigate }: CreateBottomSheetPro
 const ProtectedViewWrapper: React.FC<{ children: React.ReactNode; currentView: ViewType }> = ({ children, currentView }) => {
   const { user, profile, loading: authLoading, session } = useAuth();
   const { showPaywall } = usePaywallContext();
+  const { isActive, loading: subscriptionLoading } = useSubscription();
   const { t } = useTranslation();
 
   const isPublic = PUBLIC_VIEWS.includes(currentView);
-  // Only admin dashboard requires auth
+  const isFeatureView = FEATURE_VIEWS.includes(currentView);
   const requiresAuth = currentView === 'clash';
 
+  // Feature view access: unauthenticated → modal; unsubscribed → pricing; not allowed → coming soon
   useEffect(() => {
-    // Only show paywall for admin dashboard
-    // Don't wait for profile or subscription - check immediately when session exists
+    if (!isFeatureView || authLoading || subscriptionLoading) return;
+    if (!user) {
+      showPaywall(currentView);
+      return;
+    }
+    if (!isActive && !profile?.is_admin) {
+      window.dispatchEvent(new CustomEvent('app:navigate', {
+        detail: { view: 'pricing', search: '?reason=paywall' },
+      }));
+      return;
+    }
+    if (!isAllowedFeatureView(currentView)) {
+      window.dispatchEvent(new CustomEvent('app:navigate', {
+        detail: { view: 'coming-soon', search: '' },
+      }));
+    }
+  }, [isFeatureView, currentView, user, authLoading, subscriptionLoading, isActive, profile?.is_admin, showPaywall]);
+
+  useEffect(() => {
     if (requiresAuth && !authLoading) {
-      // Check if we have a valid session (user + session token)
       const hasValidSession = !!session?.access_token && !!user;
-      
       if (hasValidSession && !profile?.is_admin) {
-        // User is logged in but not admin - show paywall
         showPaywall(t(`nav.${currentView.replace('-', '')}`) || currentView, true);
       } else if (!hasValidSession) {
-        // No valid session - show paywall
         showPaywall(t(`nav.${currentView.replace('-', '')}`) || currentView, true);
       }
     } else if (isPublic) {
@@ -241,8 +261,10 @@ const LayoutWithSidebar = ({ currentView, onNavigate, children, onCreateClick }:
     />
   </div>
 );
-const App = () => {
+/** Gate: before navigating to a feature view, require auth + subscription + allowed feature. */
+const AppRoot = () => {
   const { user } = useAuth();
+  const { requireFeatureAccess } = usePaywall();
   const initialView = isBrowser ? resolveViewFromLocation(window.location.pathname) : 'landing';
   const initialMode = isBrowser ? resolveCreationMode(window.location.search, 'story') : 'story';
   const [currentView, setCurrentView] = useState<ViewType>(initialView);
@@ -277,12 +299,7 @@ const App = () => {
     };
   }, [syncWithLocation]); // Removed validateSession - not needed
   const handleNavigate = useCallback(
-    async (view: ViewType, mode?: CreationMode, search?: string, skipValidation = false) => {
-      console.log('🧭 handleNavigate called:', { view, mode, search, skipValidation, currentView });
-      
-      // Don't validate session on navigation - session is managed by useAuth hook
-      // This prevents unnecessary API calls and race conditions
-      
+    async (view: ViewType, mode?: CreationMode, search?: string) => {
       const nextMode = mode ?? creationMode;
       const modeForUrl = view === 'create-story' ? nextMode : mode;
       if (isBrowser) {
@@ -290,13 +307,19 @@ const App = () => {
         const finalUrl = search ? `${targetUrl}${search}` : targetUrl;
         window.history.pushState({ view, mode: nextMode }, '', finalUrl);
       }
-      
-      // Update state immediately - don't wait for anything
       setCurrentView(view);
       setCreationMode(nextMode);
-      console.log('✅ Navigation state updated:', { view, nextMode });
     },
     [creationMode]
+  );
+
+  /** For UI entry points: gate feature views (login modal / pricing / coming soon) before navigating. */
+  const onNavigate = useCallback(
+    (view: ViewType, mode?: CreationMode) => {
+      if (FEATURE_VIEWS.includes(view) && !requireFeatureAccess(view)) return;
+      handleNavigate(view, mode);
+    },
+    [handleNavigate, requireFeatureAccess]
   );
 
   useEffect(() => {
@@ -310,8 +333,7 @@ const App = () => {
     return () => window.removeEventListener('app:navigate', handleAppNavigate as EventListener);
   }, [handleNavigate]);
   const handleBack = useCallback(() => {
-    // Skip session validation for simple back button clicks
-    handleNavigate('home', undefined, undefined, true);
+    handleNavigate('home');
   }, [handleNavigate]);
   const handleAuthSuccess = useCallback(() => {
     console.log('🎯 handleAuthSuccess called');
@@ -331,7 +353,7 @@ const App = () => {
 
   const renderViewContent = () => {
     if (currentView === 'landing') {
-      return <LandingPageViblo onNavigate={(view) => handleNavigate(view)} />;
+      return <LandingPageViblo onNavigate={(view) => onNavigate(view)} />;
     }
     if (currentView === 'clash') {
       return (
@@ -342,8 +364,8 @@ const App = () => {
     }
     if (currentView === 'services') {
       return (
-        <LayoutWithSidebar currentView={currentView} onNavigate={handleNavigate} onCreateClick={() => setShowCreateSheet(true)}>
-          <ServicePage onNavigate={(view) => handleNavigate(view)} />
+        <LayoutWithSidebar currentView={currentView} onNavigate={onNavigate} onCreateClick={() => setShowCreateSheet(true)}>
+          <ServicePage onNavigate={(view) => onNavigate(view)} />
         </LayoutWithSidebar>
       );
     }
@@ -395,9 +417,16 @@ const App = () => {
         </Suspense>
       );
     }
+    if (currentView === 'coming-soon') {
+      return (
+        <LayoutWithSidebar currentView={currentView} onNavigate={onNavigate} onCreateClick={() => setShowCreateSheet(true)}>
+          <ComingSoon onBack={handleBack} />
+        </LayoutWithSidebar>
+      );
+    }
     if (currentView === 'edit-video') {
       return (
-        <LayoutWithSidebar currentView={currentView} onNavigate={handleNavigate} onCreateClick={() => setShowCreateSheet(true)}>
+        <LayoutWithSidebar currentView={currentView} onNavigate={onNavigate} onCreateClick={() => setShowCreateSheet(true)}>
           <Suspense fallback={<LoadingFallback />}>
             <EditVideo onBack={handleBack} />
           </Suspense>
@@ -406,7 +435,7 @@ const App = () => {
     }
     if (currentView === 'create-story') {
       return (
-        <LayoutWithSidebar currentView={currentView} onNavigate={handleNavigate}>
+        <LayoutWithSidebar currentView={currentView} onNavigate={onNavigate}>
           <Suspense fallback={<LoadingFallback />}>
             <CreateStory mode={creationMode} onBack={handleBack} />
           </Suspense>
@@ -415,7 +444,7 @@ const App = () => {
     }
     if (currentView === 'create-image') {
       return (
-        <LayoutWithSidebar currentView={currentView} onNavigate={handleNavigate}>
+        <LayoutWithSidebar currentView={currentView} onNavigate={onNavigate}>
           <Suspense fallback={<LoadingFallback />}>
             <CreateImage onBack={handleBack} />
           </Suspense>
@@ -426,7 +455,7 @@ const App = () => {
     const ErrorBoundaryComponent = ERROR_BOUNDARY_VIEWS[currentView];
     if (ErrorBoundaryComponent) {
       return (
-        <LayoutWithSidebar currentView={currentView} onNavigate={handleNavigate}>
+        <LayoutWithSidebar currentView={currentView} onNavigate={onNavigate}>
           <ErrorBoundary showDetails>
             <Suspense fallback={<LoadingFallback />}>
               <ErrorBoundaryComponent onBack={handleBack} />
@@ -439,7 +468,7 @@ const App = () => {
     const downloadPlatform = DOWNLOAD_PLATFORM_MAP[currentView];
     if (downloadPlatform) {
       return (
-        <LayoutWithSidebar currentView={currentView} onNavigate={handleNavigate}>
+        <LayoutWithSidebar currentView={currentView} onNavigate={onNavigate}>
           <Suspense fallback={<LoadingFallback />}>
             <VideoDownloader onBack={handleBack} platform={downloadPlatform} />
           </Suspense>
@@ -450,7 +479,7 @@ const App = () => {
     const SimpleComponent = SIMPLE_VIEW_COMPONENTS[currentView];
     if (SimpleComponent) {
       return (
-        <LayoutWithSidebar currentView={currentView} onNavigate={handleNavigate}>
+        <LayoutWithSidebar currentView={currentView} onNavigate={onNavigate}>
           <Suspense fallback={<LoadingFallback />}>
             <SimpleComponent onBack={handleBack} />
           </Suspense>
@@ -459,11 +488,11 @@ const App = () => {
     }
 
     return (
-      <LayoutWithSidebar currentView={currentView} onNavigate={handleNavigate} onCreateClick={() => setShowCreateSheet(true)}>
+      <LayoutWithSidebar currentView={currentView} onNavigate={onNavigate} onCreateClick={() => setShowCreateSheet(true)}>
         <PageContainer>
-          {currentView === 'home' && <MainGrid onNavigate={handleNavigate} />}
-          {currentView === 'library' && <Library onNavigate={handleNavigate} />}
-          {currentView === 'profile' && <Profile onNavigate={handleNavigate} />}
+          {currentView === 'home' && <MainGrid onNavigate={onNavigate} />}
+          {currentView === 'library' && <Library onNavigate={onNavigate} />}
+          {currentView === 'profile' && <Profile onNavigate={onNavigate} />}
           {currentView === 'pricing' && (
             <Suspense fallback={<LoadingFallback />}>
               <Pricing onBack={handleBack} />
@@ -475,7 +504,7 @@ const App = () => {
           onClose={() => setShowCreateSheet(false)} 
           onNavigate={(view, mode) => {
             setShowCreateSheet(false);
-            handleNavigate(view, mode);
+            onNavigate(view, mode);
           }}
         />
       </LayoutWithSidebar>
@@ -483,13 +512,17 @@ const App = () => {
   };
 
   return (
-    <PaywallProvider>
-      <div style={CSS_CUSTOM_PROPERTIES as unknown as React.CSSProperties}>
-        <AnalyticsListener />
-        {renderContent()}
-        <PaywallModal />
-      </div>
-    </PaywallProvider>
+    <div style={CSS_CUSTOM_PROPERTIES as unknown as React.CSSProperties}>
+      <AnalyticsListener />
+      {renderContent()}
+      <PaywallModal />
+    </div>
   );
 };
+
+const App = () => (
+  <PaywallProvider>
+    <AppRoot />
+  </PaywallProvider>
+);
 export default App;

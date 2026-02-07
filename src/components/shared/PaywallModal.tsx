@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Check, Sparkles, Zap, Shield, Star, Crown, User } from 'lucide-react';
+import { X, Check, Sparkles, Zap, Shield, Star, Crown, User, UserPlus } from 'lucide-react';
 import { useTranslation } from '../../hooks/useTranslation';
 import { usePaywallContext } from '../../contexts/PaywallContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -12,14 +12,24 @@ export const PaywallModal: React.FC = () => {
 
   if (!isOpen) return null;
 
+  const handleLogin = () => {
+    window.dispatchEvent(new CustomEvent('app:navigate', {
+      detail: { view: 'login', search: '?reason=paywall' },
+    }));
+  };
+
+  const handleRegister = () => {
+    window.dispatchEvent(new CustomEvent('app:navigate', {
+      detail: { view: 'signup', search: '?reason=paywall' },
+    }));
+  };
+
   const handleAction = () => {
     if (!user) {
-      window.dispatchEvent(new CustomEvent('app:navigate', { 
-        detail: { view: 'login', search: '?reason=paywall' } 
-      }));
+      handleLogin();
     } else {
-      window.dispatchEvent(new CustomEvent('app:navigate', { 
-        detail: { view: 'pricing', search: '?reason=paywall' } 
+      window.dispatchEvent(new CustomEvent('app:navigate', {
+        detail: { view: 'pricing', search: '?reason=paywall' },
       }));
     }
   };
@@ -101,11 +111,17 @@ export const PaywallModal: React.FC = () => {
 
           {!user ? (
             <div className={styles.authPrompt}>
-              <p className="text-sm text-zinc-400 mb-4">{t('paywall.loginRequired')}</p>
-              <button className={styles.upgradeButton} onClick={handleAction}>
-                <User size={20} />
-                <span>{t('auth.logIn')}</span>
-              </button>
+              <p className="text-sm text-zinc-400 mb-4">{t('paywall.loginOrRegister') || t('paywall.loginRequired')}</p>
+              <div className="flex flex-col sm:flex-row gap-2 w-full">
+                <button type="button" className={styles.upgradeButton} onClick={handleLogin}>
+                  <User size={20} />
+                  <span>{t('auth.logIn')}</span>
+                </button>
+                <button type="button" className={styles.upgradeButton} onClick={handleRegister}>
+                  <UserPlus size={20} />
+                  <span>{t('auth.signUp') || 'Register'}</span>
+                </button>
+              </div>
             </div>
           ) : (
             <>

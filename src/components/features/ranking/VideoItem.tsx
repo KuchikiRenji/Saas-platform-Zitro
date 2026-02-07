@@ -41,7 +41,7 @@ export const VideoItem = ({
   onDelete,
 }: VideoItemProps) => {
   const { t } = useTranslation();
-  const { requireLoginOrSubscription } = usePaywall();
+  const { requireFeatureAccess } = usePaywall();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -99,8 +99,7 @@ export const VideoItem = ({
     const urlToUse = (linkInputRef.current?.value ?? video.link ?? '').trim();
     if (!urlToUse) return;
 
-    // Direct non-logged-in users to login, non-subscribed to pricing (same as video downloader)
-    if (!requireLoginOrSubscription('Video Ranking')) return;
+    if (!requireFeatureAccess('video-ranking', 'Video Ranking')) return;
 
     // Re-validate before sending to backend
     const validation = validateVideoURL(urlToUse);
@@ -128,11 +127,10 @@ export const VideoItem = ({
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), DOWNLOAD_API_TIMEOUT_MS);
 
+      const authHeaders = await import('../../../lib/apiAuth').then((m) => m.getAuthHeaders());
       const response = await fetch('/api/download-video', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ url: urlToUse }),
         signal: controller.signal,
       });

@@ -405,7 +405,7 @@ function getVideoDurationFromFile(filePath) {
 }
 
 // Download remote video. Architecture: POST { url or urls: [url] } → Apify (RESIDENTIAL on Railway) → Poll run → Dataset/Key-Value → Return { url, title?, duration? }.
-app.post('/api/download-video', async (req, res) => {
+app.post('/api/download-video', requireAuth, async (req, res) => {
   try {
     const body = req.body || {};
     const urlOrFirst = body.url ?? (Array.isArray(body.urls) ? body.urls[0] : undefined);
@@ -710,7 +710,7 @@ app.post('/api/download-video', async (req, res) => {
 });
 
 // Enhanced modular ranking video export
-app.post('/api/export-ranking-video', upload.fields([
+app.post('/api/export-ranking-video', requireAuth, upload.fields([
   { name: 'videos', maxCount: 10 },
   { name: 'backgroundMusic', maxCount: 1 }
 ]), async (req, res) => {
@@ -1139,7 +1139,7 @@ app.post('/api/export-ranking-video-old', upload.fields([
 });
 
 // Enhanced modular split screen video export
-app.post('/api/export-split-screen-video', upload.fields([{ name: 'mainVideo', maxCount: 1 }, { name: 'backgroundVideo', maxCount: 1 }]), async (req, res) => {
+app.post('/api/export-split-screen-video', requireAuth, upload.fields([{ name: 'mainVideo', maxCount: 1 }, { name: 'backgroundVideo', maxCount: 1 }]), async (req, res) => {
   try {
     const result = await processSplitScreenVideo(req, res, { downloadsDir });
 

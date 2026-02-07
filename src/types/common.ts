@@ -45,7 +45,8 @@ export type ViewType =
   | 'audio-balancer'
   | 'speech-enhancer'
   | 'veo3-video'
-  | 'clash';
+  | 'clash'
+  | 'coming-soon';
 
 export type CreationMode =
   | 'story'

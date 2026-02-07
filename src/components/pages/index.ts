@@ -4,3 +4,4 @@ export { Profile } from './profile';
 export { Pricing } from './pricing';
 export { LandingPageViblo, ServicePage } from './landing';
 export { Login, Signup, ForgotPassword, ResetPassword } from './auth';
+export { ComingSoon } from './coming-soon';

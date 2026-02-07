@@ -74,7 +74,7 @@ const DOWNLOAD_INTERVAL_MS = 50;
 const MAX_PROGRESS = 100;
 
 export const VideoDownloader = ({ onBack, platform }: VideoDownloaderProps) => {
-  const { requireLoginOrSubscription } = usePaywall();
+  const { requireFeatureAccess } = usePaywall();
   const [url, setUrl] = useState('');
   const [isValidUrl, setIsValidUrl] = useState<boolean | null>(null);
   const [isFetching, setIsFetching] = useState(false);
@@ -116,14 +116,14 @@ export const VideoDownloader = ({ onBack, platform }: VideoDownloaderProps) => {
 
   const handleFetchVideo = useCallback(async () => {
     if (!url.trim() || !isValidUrl) return;
-    // Direct non-logged-in users to login, non-subscribed to pricing
-    if (!requireLoginOrSubscription('Downloaders')) return;
+    if (!requireFeatureAccess('video-downloader', 'Downloaders')) return;
     setIsFetching(true);
     setErrorMessage(null);
     try {
+      const authHeaders = await import('../../../lib/apiAuth').then((m) => m.getAuthHeaders());
       const response = await fetch('/api/download-video', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ url: url.trim() }),
       });
       const data = await response.json().catch(() => ({}));
@@ -160,7 +160,7 @@ export const VideoDownloader = ({ onBack, platform }: VideoDownloaderProps) => {
     } finally {
       setIsFetching(false);
     }
-  }, [url, isValidUrl, config.name, requireLoginOrSubscription]);
+  }, [url, isValidUrl, config.name, requireFeatureAccess]);
 
   const handleStartDownload = useCallback((itemId: string) => {
     const item = downloadItems.find((i) => i.id === itemId);
