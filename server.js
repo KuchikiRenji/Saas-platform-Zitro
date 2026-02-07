@@ -373,6 +373,17 @@ app.get('/health', (_req, res) => {
   res.status(200).send('OK');
 });
 
+// Require Authorization: Bearer <token> for feature APIs (client sends session from getAuthHeaders).
+function requireAuth(req, res, next) {
+  const auth = req.headers?.authorization;
+  const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7).trim() : null;
+  if (!token) {
+    return res.status(401).json({ error: 'Authentication required', code: 'UNAUTHORIZED' });
+  }
+  req.authToken = token;
+  next();
+}
+
 // Serve downloaded videos
 app.use('/downloads', express.static(downloadsDir));
 
