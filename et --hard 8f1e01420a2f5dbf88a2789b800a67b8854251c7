@@ -1,0 +1,143 @@
+[33mcommit 8f1e01420a2f5dbf88a2789b800a67b8854251c7[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mdev0[m[33m, [m[1;31morigin/dev0[m[33m)[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Sun Feb 8 02:50:11 2026 +0900
+
+    feat: update server.js
+
+[33mcommit ec643d3017390758b0ec2acbd2431cc50b992887[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Sun Feb 8 02:36:55 2026 +0900
+
+    feat: update login/subscription option for user
+
+[33mcommit b5fd079162c4f0476f42bb119e70a467fa1df7af[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Sun Feb 8 01:46:33 2026 +0900
+
+    feature : add login or subscription function when you are going to use feature
+
+[33mcommit fff8a37a91aba0c72bda8d143bdca46159dd5c39[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Sun Feb 8 00:41:01 2026 +0900
+
+    fix : update YT download using thenetaji/YT downloader
+
+[33mcommit b6394bbb128d25b5dc4158f321a8377b3f3a0272[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Sat Feb 7 23:55:14 2026 +0900
+
+    fix: update first page user number
+
+[33mcommit ca5a582f3c1a7f6330f5c0424ef4f00d22a47710[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Wed Feb 4 19:00:57 2026 +0900
+
+    update : need OPENAI quota
+
+[33mcommit c2561dc4af9afcaf09362781baa4ddbb071f04fd[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Wed Feb 4 03:15:23 2026 +0900
+
+    update image
+
+[33mcommit 4a800654c09b6c6e60e4ed6f687fd7f0b7047a4a[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Wed Feb 4 02:22:50 2026 +0900
+
+    REmove obsolete server file check from Dockerfile
+
+[33mcommit ac7a286e68c1a4cbe499576f5033561ace44ce68[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Wed Feb 4 02:15:32 2026 +0900
+
+    fix: update server.js
+
+[33mcommit ff77c44ec90478991966f82169d1b68c7d95dd3f[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/backup-main[m[33m, [m[1;32mmain[m[33m, [m[1;32mbackup-main[m[33m)[m
+Merge: c0d8b73 f924bc3
+Author: Trust AI <stackweaver7@gmail.com>
+Date:   Tue Feb 3 18:38:02 2026 +0900
+
+    Merge pull request #70 from Zitro-ai/dev0
+    
+    fix: update video ranking graphics align.
+
+[33mcommit f924bc3da1521a6013ae71f55b649e328e902c88[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Tue Feb 3 18:37:25 2026 +0900
+
+    fix: update video ranking graphics align.
+
+[33mcommit c0d8b73428ee84a9dd7f88dae98ed75c320f198b[m
+Merge: e7cae41 904b783
+Author: Trust AI <stackweaver7@gmail.com>
+Date:   Tue Feb 3 17:13:37 2026 +0900
+
+    Merge pull request #69 from Zitro-ai/dev0
+    
+    fix : update video download with APIFY
+
+[33mcommit 904b7834a03761efe2b519ed90ad7edaf567e059[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Tue Feb 3 17:12:45 2026 +0900
+
+    fix : update video download with APIFY
+
+[33mcommit e7cae416b3aeb1d2e20efb17dae2774e351f0080[m
+Merge: 9aa582e 9b94568
+Author: Trust AI <stackweaver7@gmail.com>
+Date:   Tue Feb 3 16:14:05 2026 +0900
+
+    Merge pull request #68 from Zitro-ai/dev0
+    
+    fix:tiktok video download update
+
+[33mcommit 9b945682e678fd722b5de7c20dc206c852d34d91[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Tue Feb 3 16:13:24 2026 +0900
+
+    fix:tiktok video download update
+
+[33mcommit 9aa582e931507b4a84de467b2dc9c4bf68a59950[m
+Merge: 58daa58 6f3f3cb
+Author: Trust AI <stackweaver7@gmail.com>
+Date:   Tue Feb 3 15:19:13 2026 +0900
+
+    Merge pull request #67 from Zitro-ai/dev0
+    
+    fix: update video download
+
+[33mcommit 6f3f3cb08673fc0691b91a63ff114814ccfdfb6e[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Tue Feb 3 15:17:48 2026 +0900
+
+    fix: update video download
+
+[33mcommit 58daa58696cb4f09f24366a452d618e186837720[m
+Merge: 03581c7 9fb5e5c
+Author: Trust AI <stackweaver7@gmail.com>
+Date:   Tue Feb 3 06:53:11 2026 +0900
+
+    Merge pull request #66 from Zitro-ai/dev0
+    
+    update YT download
+
+[33mcommit 9fb5e5c89220d8cd821812fe3eea91eb3736cd1f[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Tue Feb 3 06:52:02 2026 +0900
+
+    update YT download
+
+[33mcommit 03581c77c29c032219ed1c894c1c19de8f44880f[m
+Merge: 784b562 a99af2a
+Author: Trust AI <stackweaver7@gmail.com>
+Date:   Tue Feb 3 04:30:38 2026 +0900
+
+    Merge pull request #65 from Zitro-ai/dev0
+    
+    update YT download
+
+[33mcommit a99af2a4175336bf6fcb6c1bc6b5d015da4067a5[m
+Author: TrustAlgo <stackweaver7@gmail.com>
+Date:   Tue Feb 3 04:29:57 2026 +0900
+
+    update YT download

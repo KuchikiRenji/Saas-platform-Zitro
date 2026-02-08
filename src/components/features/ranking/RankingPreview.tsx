@@ -11,6 +11,7 @@ import {
   getZoomScale,
   getBlurAmount,
 } from './transitionUtils';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 
 /**
  * Convert our timing function to CSS-compatible timing function
@@ -150,9 +151,12 @@ export const RankingPreview = ({
   onTitlePositionChange,
   titlePosition = { x: 50, y: 8 },
 }: RankingPreviewProps) => {
+  const isMobile = useIsMobile();
   const [isMuted, setIsMuted] = useState(true);
   const [isDraggingTitle, setIsDraggingTitle] = useState(false);
   const [localTitlePos, setLocalTitlePos] = useState(titlePosition);
+  const [isDraggingSubtitle, setIsDraggingSubtitle] = useState(false);
+  const [subtitlePos, setSubtitlePos] = useState({ x: 50, y: 85 });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const videoRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
   const containerRef = useRef<HTMLDivElement>(null);
@@ -163,12 +167,18 @@ export const RankingPreview = ({
     return config.videos.filter((v: VideoSource) => v.link || v.file);
   }, [config.videos]);
   
-  // Calculate video time ranges based on clipDuration
+  // Calculate video time ranges: use trim segment length (trimEnd - trimStart) when set, else clipDuration
   const videoTimeRanges = useMemo(() => {
     let accumulatedTime = 0;
-    const VIDEO_DURATION_PER_CLIP_SECONDS = 5;
+    const DEFAULT_CLIP_SECONDS = 5;
     return videosWithSrc.map((video: VideoSource, index: number) => {
-      const clipDuration = video.clipDuration || VIDEO_DURATION_PER_CLIP_SECONDS;
+      const dur = video.duration ?? 30;
+      const trimS = video.trimStart ?? 0;
+      const trimE = video.trimEnd ?? dur;
+      const clipDuration =
+        video.trimEnd != null || video.trimStart != null
+          ? Math.max(0.1, (trimE - trimS))
+          : (video.clipDuration ?? DEFAULT_CLIP_SECONDS);
       const range = {
         start: accumulatedTime,
         end: accumulatedTime + clipDuration,
@@ -348,6 +358,10 @@ export const RankingPreview = ({
           video.pause();
         }
         video.muted = isMuted;
+        // Apply per-video clip volume
+        if (!isMuted) {
+          video.volume = Math.min(1, Math.max(0, (videoSource.volume ?? 100) / 100));
+        }
       } else {
         video.pause();
         // Reset to trim start or 0
@@ -412,49 +426,139 @@ export const RankingPreview = ({
       document.removeEventListener('MSFullscreenChange', handleFullscreenChange);
     };
   }, []);
+  // Helper: compute clamped position from client coords
+  const calcTitlePos = useCallback((clientX: number, clientY: number) => {
+    if (!containerRef.current) return null;
+    const rect = containerRef.current.getBoundingClientRect();
+    const x = ((clientX - rect.left) / rect.width) * 100;
+    const y = ((clientY - rect.top) / rect.height) * 100;
+    return {
+      x: Math.max(5, Math.min(95, x)),
+      y: Math.max(2, Math.min(95, y)),
+    };
+  }, []);
+
   const handleTitleDragStart = useCallback((e: React.MouseEvent) => {
     if (!config.enableTitleDrag) return;
     e.preventDefault();
     setIsDraggingTitle(true);
   }, [config.enableTitleDrag]);
+
+  const handleTitleTouchStart = useCallback((e: React.TouchEvent) => {
+    if (!config.enableTitleDrag) return;
+    e.preventDefault();
+    setIsDraggingTitle(true);
+  }, [config.enableTitleDrag]);
+
   const handleTitleDrag = useCallback((e: React.MouseEvent) => {
-    if (!isDraggingTitle || !containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 100;
-    const y = ((e.clientY - rect.top) / rect.height) * 100;
-    const clampedX = Math.max(10, Math.min(90, x));
-    const clampedY = Math.max(5, Math.min(40, y));
-    setLocalTitlePos({ x: clampedX, y: clampedY });
-  }, [isDraggingTitle]);
+    if (!isDraggingTitle) return;
+    const pos = calcTitlePos(e.clientX, e.clientY);
+    if (pos) setLocalTitlePos(pos);
+  }, [isDraggingTitle, calcTitlePos]);
+
   const handleTitleDragEnd = useCallback(() => {
     if (isDraggingTitle) {
       setIsDraggingTitle(false);
       onTitlePositionChange?.(localTitlePos.x, localTitlePos.y);
     }
   }, [isDraggingTitle, localTitlePos, onTitlePositionChange]);
+
+  // Global mouse + touch listeners for drag (works even when pointer leaves the container)
   useEffect(() => {
-    if (isDraggingTitle) {
-      const handleMouseMove = (e: MouseEvent) => {
-        if (!containerRef.current) return;
-        const rect = containerRef.current.getBoundingClientRect();
-        const x = ((e.clientX - rect.left) / rect.width) * 100;
-        const y = ((e.clientY - rect.top) / rect.height) * 100;
-        const clampedX = Math.max(10, Math.min(90, x));
-        const clampedY = Math.max(5, Math.min(40, y));
-        setLocalTitlePos({ x: clampedX, y: clampedY });
-      };
-      const handleMouseUp = () => {
-        setIsDraggingTitle(false);
-        onTitlePositionChange?.(localTitlePos.x, localTitlePos.y);
-      };
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
-      return () => {
-        window.removeEventListener('mousemove', handleMouseMove);
-        window.removeEventListener('mouseup', handleMouseUp);
-      };
-    }
-  }, [isDraggingTitle, localTitlePos, onTitlePositionChange]);
+    if (!isDraggingTitle) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      e.preventDefault();
+      const pos = calcTitlePos(e.clientX, e.clientY);
+      if (pos) setLocalTitlePos(pos);
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      // Prevent background / page scrolling while dragging
+      e.preventDefault();
+      const touch = e.touches[0];
+      if (!touch) return;
+      const pos = calcTitlePos(touch.clientX, touch.clientY);
+      if (pos) setLocalTitlePos(pos);
+    };
+    const handleEnd = () => {
+      setIsDraggingTitle(false);
+      onTitlePositionChange?.(localTitlePos.x, localTitlePos.y);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove, { passive: false });
+    window.addEventListener('mouseup', handleEnd);
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('touchend', handleEnd);
+    window.addEventListener('touchcancel', handleEnd);
+
+    // Prevent body scroll on iOS while dragging
+    document.body.style.overflow = 'hidden';
+    document.body.style.touchAction = 'none';
+
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleEnd);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleEnd);
+      window.removeEventListener('touchcancel', handleEnd);
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
+    };
+  }, [isDraggingTitle, localTitlePos, onTitlePositionChange, calcTitlePos]);
+
+  // ── Subtitle drag handlers ──
+  const handleSubtitleDragStart = useCallback((e: React.MouseEvent) => {
+    if (!config.subtitleSettings?.enableDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingSubtitle(true);
+  }, [config.subtitleSettings?.enableDrag]);
+
+  const handleSubtitleTouchStart = useCallback((e: React.TouchEvent) => {
+    if (!config.subtitleSettings?.enableDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingSubtitle(true);
+  }, [config.subtitleSettings?.enableDrag]);
+
+  useEffect(() => {
+    if (!isDraggingSubtitle) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      e.preventDefault();
+      const pos = calcTitlePos(e.clientX, e.clientY);
+      if (pos) setSubtitlePos(pos);
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      const touch = e.touches[0];
+      if (!touch) return;
+      const pos = calcTitlePos(touch.clientX, touch.clientY);
+      if (pos) setSubtitlePos(pos);
+    };
+    const handleEnd = () => {
+      setIsDraggingSubtitle(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove, { passive: false });
+    window.addEventListener('mouseup', handleEnd);
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('touchend', handleEnd);
+    window.addEventListener('touchcancel', handleEnd);
+    document.body.style.overflow = 'hidden';
+    document.body.style.touchAction = 'none';
+
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleEnd);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleEnd);
+      window.removeEventListener('touchcancel', handleEnd);
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
+    };
+  }, [isDraggingSubtitle, calcTitlePos]);
+
   // Create blob URLs for file uploads
   useEffect(() => {
     const urls: Record<string, string> = {};
@@ -523,29 +627,40 @@ export const RankingPreview = ({
     return video.link;
   };
   return (
-    <div className="h-full flex flex-col bg-surface-darkest p-2 min-[375px]:p-3 sm:p-4">
-      <div className="flex-1 flex items-center justify-center min-h-0">
+    <>
+    {/* CSS keyframes for per-video text animations */}
+    <style>{`
+      @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+      @keyframes fadeInRight { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
+      @keyframes fadeInLeft { from { opacity: 0; transform: translateX(-30px); } to { opacity: 1; transform: translateX(0); } }
+      @keyframes fadeInUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+      @keyframes fadeInDown { from { opacity: 0; transform: translateY(-30px); } to { opacity: 1; transform: translateY(0); } }
+      @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+      @keyframes slideDown { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+      @keyframes slideInLeft { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+      @keyframes slideInRight { from { transform: translateX(100%); } to { transform: translateX(0); } }
+      @keyframes zoomIn { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
+      @keyframes zoomOut { from { opacity: 0; transform: scale(1.5); } to { opacity: 1; transform: scale(1); } }
+      @keyframes bounce { 0% { transform: translateY(-20px); opacity: 0; } 50% { transform: translateY(8px); } 100% { transform: translateY(0); opacity: 1; } }
+      @keyframes pop { 0% { transform: scale(0); opacity: 0; } 70% { transform: scale(1.15); } 100% { transform: scale(1); opacity: 1; } }
+    `}</style>
+    <div className={`h-full flex flex-col bg-surface-darkest ${isMobile ? '' : 'pt-2 px-2'}`}>
+      <div className={`flex-1 flex items-center justify-center min-h-0 ${isMobile ? '' : ''}`}>
         {videosWithSrc.length === 0 ? (
-          <div className="w-full max-w-md text-center py-8">
-            <div className="w-20 h-20 rounded-full bg-zinc-800/50 flex items-center justify-center mx-auto mb-6">
-              <Play size={40} className="text-zinc-500" />
-            </div>
-            <div className="flex items-center justify-center gap-2 mb-8">
-              <h3 className="text-xl font-semibold text-white">Ready to create rankings</h3>
-              <span className="text-zinc-400 text-base bg-zinc-800/30 px-3 py-1 rounded-full">Add videos to preview</span>
-            </div>
-            <p className="text-zinc-400 text-base mb-8">Start by adding videos to see your ranking preview</p>
-            <div className="w-full max-w-xs aspect-[9/16] rounded-lg bg-zinc-900/20 border-2 border-dashed border-zinc-700 flex items-center justify-center mx-auto">
-              <span className="text-zinc-500 text-sm">Preview area</span>
+          <div className="w-full h-full min-h-0 flex items-center justify-center p-2">
+            <div className="w-full h-full max-h-full aspect-[9/16] rounded-lg bg-zinc-900/20 border-2 border-dashed border-zinc-600 flex items-center justify-center">
+              <span className="text-zinc-500 text-sm">Add videos to preview</span>
             </div>
           </div>
         ) : (
         <div 
           ref={containerRef}
-          className={`w-full aspect-[9/16] rounded-lg overflow-hidden relative ${isFullscreen ? '!w-screen !h-screen !max-h-screen !rounded-none' : ''}`}
+          className={`w-full overflow-hidden relative ${isFullscreen ? '!w-screen !h-screen !max-h-screen !rounded-none' : ''} ${isMobile ? 'rounded-none' : 'rounded-lg aspect-[9/16]'}`}
           style={{ 
             backgroundColor: config.background, 
-            maxHeight: isFullscreen ? '100vh' : 'calc(100% - 80px)', 
+            maxHeight: isFullscreen ? '100vh' : (isMobile ? '100%' : 'calc(100% - 80px)'),
+            height: isMobile && !isFullscreen ? '100%' : undefined,
             position: 'relative',
             ...(isFullscreen ? { width: '100vw', height: '100vh', aspectRatio: 'auto' } : {})
           }}
@@ -555,22 +670,27 @@ export const RankingPreview = ({
         >
           {config.title && (
             <div
-              className={`absolute px-4 z-10 ${config.enableTitleDrag ? 'cursor-move' : ''} ${isDraggingTitle ? 'select-none' : ''}`}
+              className={`absolute px-2 z-10 ${config.enableTitleDrag ? 'cursor-move' : ''} ${isDraggingTitle ? 'select-none' : ''}`}
               style={{
                 left: `${localTitlePos.x}%`,
                 top: `${localTitlePos.y}%`,
-                transform: 'translate(-50%, 0)',
+                transform: 'translate(-50%, -50%)',
                 fontFamily: textFormat.fontFamily,
                 fontSize: `${textFormat.fontSize * 0.6}px`,
                 fontWeight: textFormat.bold ? 'bold' : 'normal',
                 fontStyle: textFormat.italic ? 'italic' : 'normal',
                 color: textFormat.color,
                 textAlign: textFormat.alignment,
-                textShadow: config.titleStroke > 0 
-                  ? `${config.titleStroke}px ${config.titleStroke}px 0 ${config.titleStrokeColor}, -${config.titleStroke}px -${config.titleStroke}px 0 ${config.titleStrokeColor}, ${config.titleStroke}px -${config.titleStroke}px 0 ${config.titleStrokeColor}, -${config.titleStroke}px ${config.titleStroke}px 0 ${config.titleStrokeColor}`
-                  : 'none',
+                whiteSpace: 'pre-wrap',
+                lineHeight: 1.3,
+                WebkitTextStroke: config.titleStroke > 0
+                  ? `${config.titleStroke}px ${config.titleStrokeColor}`
+                  : undefined,
+                paintOrder: config.titleStroke > 0 ? 'stroke fill' : undefined,
+                touchAction: config.enableTitleDrag ? 'none' : undefined,
               }}
               onMouseDown={handleTitleDragStart}
+              onTouchStart={handleTitleTouchStart}
             >
               {config.enableTitleDrag && (
                 <Move size={12} className="absolute -top-4 left-1/2 -translate-x-1/2 text-white/50" />
@@ -720,48 +840,201 @@ export const RankingPreview = ({
                 
                 const isExternalUrl = src && (src.startsWith('http://') || src.startsWith('https://'));
                 
+                // ── Per-video appearance filters ──
+                const app = video.appearance;
+                const videoFilters = [
+                  filter,
+                  app?.brightness != null && app.brightness !== 100 ? `brightness(${app.brightness / 100})` : '',
+                  app?.contrast != null && app.contrast !== 100 ? `contrast(${app.contrast / 100})` : '',
+                  app?.saturation != null && app.saturation !== 100 ? `saturate(${app.saturation / 100})` : '',
+                ].filter(Boolean).join(' ') || undefined;
+
+                const videoOpacity = (app?.opacity != null ? app.opacity / 100 : 1) * opacity;
+
+                // ── Per-video crop ──
+                const cv = video.cropEnabled && video.cropValues ? video.cropValues : null;
+                const cropClip = cv ? `inset(${cv.top}% ${cv.right}% ${cv.bottom}% ${cv.left}%)` : '';
+                const combinedClipPath = [clipPath, cropClip].filter(Boolean).join(' ') || undefined;
+
+                const isCurrentVid = index === currentVideoIndex;
+                // Ensure current video's layer sits above ranking graphic (z-30)
+                const layerZ = isCurrentVid ? 35 : zIndex;
+
                 return (
-                  <video
-                    key={video.id}
-                    ref={(el) => {
-                      if (el) videoRefs.current.set(video.id, el);
-                    }}
-                    src={src}
-                    className="absolute inset-0 w-full h-full object-cover"
-                    style={{
-                      opacity,
-                      transform,
-                      clipPath: clipPath || undefined,
-                      filter: filter || undefined,
-                      zIndex,
-                      // CSS transition for smoothness - actual values are controlled by our JS calculations
-                      // The transition duration and timing function match the settings
-                      transition: transitionState.inTransition 
-                        ? `opacity ${config.transitionSettings.duration}s ${cssTimingFunction}, transform ${config.transitionSettings.duration}s ${cssTimingFunction}, filter ${config.transitionSettings.duration}s ${cssTimingFunction}`
-                        : 'opacity 0.3s ease-in-out',
-                    }}
-                    loop
-                    muted={isMuted}
-                    playsInline
-                    crossOrigin={isExternalUrl ? "anonymous" : undefined}
-                    preload="metadata"
-                    onError={(e) => {
-                      console.warn('Video failed to load:', src, e);
-                      // Hide video on error
-                      if (e.currentTarget) {
-                        e.currentTarget.style.display = 'none';
-                      }
-                    }}
-                  />
+                  <div key={video.id} className="absolute inset-0" style={{ zIndex: layerZ, opacity: opacity > 0 ? 1 : 0 }}>
+                    {/* Video element */}
+                    <video
+                      ref={(el) => {
+                        if (el) videoRefs.current.set(video.id, el);
+                      }}
+                      src={src}
+                      className="absolute inset-0 w-full h-full object-cover"
+                      style={{
+                        opacity: videoOpacity,
+                        transform,
+                        clipPath: combinedClipPath,
+                        filter: videoFilters,
+                        transition: transitionState.inTransition 
+                          ? `opacity ${config.transitionSettings.duration}s ${cssTimingFunction}, transform ${config.transitionSettings.duration}s ${cssTimingFunction}, filter ${config.transitionSettings.duration}s ${cssTimingFunction}`
+                          : 'opacity 0.3s ease-in-out',
+                      }}
+                      loop
+                      muted={isMuted}
+                      playsInline
+                      crossOrigin={isExternalUrl ? "anonymous" : undefined}
+                      preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        // Apply per-video volume
+                        const el = e.currentTarget;
+                        el.volume = Math.min(1, (video.volume ?? 100) / 100);
+                      }}
+                      onError={(e) => {
+                        console.warn('Video failed to load:', src, e);
+                        if (e.currentTarget) {
+                          e.currentTarget.style.display = 'none';
+                        }
+                      }}
+                    />
+
+                    {/* Per-video border */}
+                    {isCurrentVid && app?.borderColor && (
+                      <div
+                        className="absolute inset-0 pointer-events-none z-10"
+                        style={{
+                          border: `${app.borderWidth || 2}px solid ${app.borderColor}`,
+                        }}
+                      />
+                    )}
+                  </div>
                 );
               })}
-              {config.captionsEnabled && currentVideoIndex >= 0 && (
-              <div className="absolute bottom-4 left-0 right-0 text-center px-4">
-                <span className="bg-black/70 text-white text-sm px-3 py-1 rounded">
-                  Video {currentVideoIndex + 1} of {videosWithSrc.length}
-                </span>
-              </div>
-            )}
+
+              {/* Per-video overlays: single layer for current video (VIDEO NUMBER X APPEARANCE + VIDEO TITLE + TEXT ANIMATIONS) */}
+              {currentVideoIndex >= 0 && videosWithSrc[currentVideoIndex] && (() => {
+                const currentVideo = videosWithSrc[currentVideoIndex] as VideoSource;
+                const numApp = currentVideo.numberAppearance || { font: 'Archivo Black', bold: true, color: '#eb1d23', strokeWidth: 7, strokeColor: '#000000' };
+                const tov = currentVideo.titleOverlay;
+                const textAnimType = currentVideo.textAnimation || 'none';
+                const textAnimDuration = currentVideo.textAnimationDuration ?? 1.0;
+                const textAnimDelay = currentVideo.textAnimationDelay ?? 0.0;
+                const animStyle: React.CSSProperties = textAnimType !== 'none' ? {
+                  animationDuration: `${textAnimDuration}s`,
+                  animationDelay: `${textAnimDelay}s`,
+                  animationFillMode: 'both',
+                  animationTimingFunction: 'ease-out',
+                  animationName: (() => {
+                    const nameMap: Record<string, string> = {
+                      'fade': 'fadeIn', 'fade-out': 'fadeOut', 'fade-in-right': 'fadeInRight',
+                      'fade-in-left': 'fadeInLeft', 'fade-in-up': 'fadeInUp', 'fade-in-down': 'fadeInDown',
+                      'slide-up': 'slideUp', 'slide-down': 'slideDown', 'slide-left': 'slideInLeft',
+                      'slide-right': 'slideInRight', 'zoom-in': 'zoomIn', 'zoom-out': 'zoomOut',
+                      'bounce': 'bounce', 'pop': 'pop', 'typewriter': 'fadeIn',
+                    };
+                    return nameMap[textAnimType] || 'fadeIn';
+                  })(),
+                } : {};
+                const videoSlotNumber = (() => {
+                  const i = config.videos.findIndex((v: VideoSource) => v.id === currentVideo.id);
+                  return i >= 0 ? i + 1 : currentVideoIndex + 1;
+                })();
+
+                return (
+                  <div className="absolute inset-0 pointer-events-none z-50" key={`overlay-${currentVideo.id}`}>
+                    {/* Number badge */}
+                    <div className="absolute top-2 left-2" style={animStyle}>
+                      <span
+                        style={{
+                          fontFamily: numApp.font,
+                          fontWeight: numApp.bold ? 'bold' : 'normal',
+                          fontSize: 28,
+                          color: numApp.color,
+                          WebkitTextStroke: numApp.strokeWidth > 0 ? `${numApp.strokeWidth}px ${numApp.strokeColor}` : undefined,
+                          paintOrder: numApp.strokeWidth > 0 ? 'stroke fill' : undefined,
+                          lineHeight: 1,
+                          textShadow: '0 2px 6px rgba(0,0,0,0.5)',
+                        }}
+                      >
+                        {videoSlotNumber}.
+                      </span>
+                    </div>
+                    {/* Title overlay */}
+                    {tov?.text && (
+                      <div
+                        className="absolute w-full px-3"
+                        style={{
+                          ...(tov.position === 'top' ? { top: '8%' } : tov.position === 'center' ? { top: '50%', transform: 'translateY(-50%)' } : { bottom: '8%' }),
+                          textAlign: 'center',
+                          ...animStyle,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontFamily: tov.fontFamily || 'Arial',
+                            fontWeight: tov.bold ? 'bold' : 'normal',
+                            fontSize: `${(tov.fontSize || 18) * 0.5}px`,
+                            color: tov.color,
+                            WebkitTextStroke: tov.strokeWidth && tov.strokeWidth > 0 ? `${tov.strokeWidth}px ${tov.strokeColor || '#000000'}` : undefined,
+                            paintOrder: tov.strokeWidth && tov.strokeWidth > 0 ? 'stroke fill' : undefined,
+                            whiteSpace: 'pre-wrap',
+                            lineHeight: 1.3,
+                            textShadow: '0 2px 4px rgba(0,0,0,0.5)',
+                          }}
+                        >
+                          {tov.text}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {config.captionsEnabled && videosWithSrc.length > 0 && currentVideoIndex >= 0 && (() => {
+                const sub = config.subtitleSettings;
+                const isDragMode = sub?.enableDrag;
+                const subtitleStyle: React.CSSProperties = {
+                  fontFamily: sub?.font || 'Arial',
+                  fontSize: `${(sub?.fontSize || 14) * 0.5}px`,
+                  fontWeight: sub?.fontBold ? 'bold' : 'normal',
+                  color: sub?.color || '#ffffff',
+                  backgroundColor: sub?.bgColor && sub.bgColor !== 'transparent' ? sub.bgColor + 'b3' : 'rgba(0,0,0,0.7)',
+                  WebkitTextStroke: sub?.strokeSize && sub.strokeSize > 0
+                    ? `${sub.strokeSize}px ${sub.strokeColor || '#000000'}`
+                    : undefined,
+                  paintOrder: sub?.strokeSize && sub.strokeSize > 0 ? 'stroke fill' : undefined,
+                };
+
+                if (isDragMode) {
+                  return (
+                    <div
+                      className={`absolute z-10 px-3 py-1 rounded ${isDraggingSubtitle ? 'select-none' : ''} cursor-move`}
+                      style={{
+                        left: `${subtitlePos.x}%`,
+                        top: `${subtitlePos.y}%`,
+                        transform: 'translate(-50%, -50%)',
+                        touchAction: 'none',
+                        ...subtitleStyle,
+                      }}
+                      onMouseDown={handleSubtitleDragStart}
+                      onTouchStart={handleSubtitleTouchStart}
+                    >
+                      Video {currentVideoIndex + 1} of {videosWithSrc.length}
+                    </div>
+                  );
+                }
+
+                const posMap: Record<string, string> = { top: 'top-4', center: 'top-1/2 -translate-y-1/2', bottom: 'bottom-4' };
+                const posClass = sub?.position ? posMap[sub.position] || 'bottom-4' : 'bottom-4';
+                return (
+                  <div className={`absolute ${posClass} left-0 right-0 text-center px-4 z-10`}>
+                    <span
+                      className="inline-block px-3 py-1 rounded"
+                      style={subtitleStyle}
+                    >
+                      Video {currentVideoIndex + 1} of {videosWithSrc.length}
+                    </span>
+                  </div>
+                );
+              })()}
             
             {/* Render ranking graphics */}
             {config.rankingGraphic && currentVideoIndex >= 0 && (
@@ -816,48 +1089,80 @@ export const RankingPreview = ({
                 </div>
               </div>
             )}
+
+            {/* ── Mobile: overlay controls at bottom of video ── */}
+            {isMobile && !isFullscreen && (
+              <div className="absolute bottom-0 left-0 right-0 z-20 bg-black/50 backdrop-blur-sm">
+                <div className="flex items-center gap-3 px-3 py-2">
+                  <button type="button" onClick={onPlayPause} className="text-white active:text-blue-400 transition-colors">
+                    {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+                  </button>
+                  <span className="text-xs text-white/80 tabular-nums">{formatTime(currentTime)}</span>
+                  <button type="button" onClick={() => setIsMuted(!isMuted)} className="text-white active:text-blue-400 transition-colors">
+                    {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                  </button>
+                  <button type="button" onClick={handleFullscreen} className="text-white active:text-blue-400 transition-colors">
+                    <Maximize2 size={18} />
+                  </button>
+                  <span className="text-xs text-white/60 tabular-nums ml-auto">{formatTime(duration)}</span>
+                </div>
+                <div
+                  className="h-1 bg-white/20 cursor-pointer"
+                  onClick={handleProgressClick}
+                >
+                  <div
+                    className="h-full bg-blue-500 transition-[width] duration-100"
+                    style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
         )}
       </div>
-      <div className="mt-2 min-[375px]:mt-3 sm:mt-4 space-y-1.5 min-[375px]:space-y-2">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onPlayPause}
-            className="w-8 h-8 flex items-center justify-center text-white hover:text-blue-400 transition-colors"
-            type="button"
-          >
-            {isPlaying ? <Pause size={18} /> : <Play size={18} />}
-          </button>
-          <button
-            onClick={() => setIsMuted(!isMuted)}
-            className="w-8 h-8 flex items-center justify-center text-white hover:text-blue-400 transition-colors"
-            type="button"
-          >
-            {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-          </button>
-          <span className="text-xs text-zinc-400 ml-auto">
-            {formatTime(currentTime)} / {formatTime(duration)}
-          </span>
-          <button 
-            onClick={handleFullscreen}
-            className="w-8 h-8 flex items-center justify-center text-white hover:text-blue-400 transition-colors" 
-            type="button"
-            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-          >
-            {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-          </button>
-        </div>
-        <div
-          className="h-1 bg-zinc-800 rounded-full cursor-pointer"
-          onClick={handleProgressClick}
-        >
+      {/* ── Desktop: controls below video ── */}
+      {!isMobile && (
+        <div className="mt-2 space-y-1.5">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onPlayPause}
+              className="w-8 h-8 flex items-center justify-center text-white hover:text-blue-400 transition-colors"
+              type="button"
+            >
+              {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+            </button>
+            <button
+              onClick={() => setIsMuted(!isMuted)}
+              className="w-8 h-8 flex items-center justify-center text-white hover:text-blue-400 transition-colors"
+              type="button"
+            >
+              {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+            </button>
+            <span className="text-xs text-zinc-400 ml-auto">
+              {formatTime(currentTime)} / {formatTime(duration)}
+            </span>
+            <button 
+              onClick={handleFullscreen}
+              className="w-8 h-8 flex items-center justify-center text-white hover:text-blue-400 transition-colors" 
+              type="button"
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            >
+              {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
+          </div>
           <div
-            className="h-full bg-blue-500 rounded-full transition-all"
-            style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
-          />
+            className="h-1 bg-zinc-800 rounded-full cursor-pointer"
+            onClick={handleProgressClick}
+          >
+            <div
+              className="h-full bg-blue-500 rounded-full transition-all"
+              style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+            />
+          </div>
         </div>
-      </div>
+      )}
     </div>
+    </>
   );
 };

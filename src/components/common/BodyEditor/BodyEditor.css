@@ -1,0 +1,60 @@
+/* Dark theme overrides for Quill when used inside .body-editor-wrap[data-theme="dark"] */
+
+.body-editor-wrap[data-theme="dark"] .body-editor-quill {
+  --q-bg: #2c2c2c;
+  --q-border: rgba(255, 255, 255, 0.1);
+  --q-text: #f5f5f5;
+  --q-toolbar-bg: #2c2c2c;
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-toolbar.ql-snow,
+.body-editor-wrap[data-theme="dark"] .ql-container.ql-snow {
+  border-color: var(--q-border);
+  background: var(--q-toolbar-bg);
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-container.ql-snow {
+  border-top: 1px solid var(--q-border);
+  background: var(--q-bg);
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-editor {
+  color: var(--q-text);
+  min-height: 100px;
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-editor.ql-blank::before {
+  color: #737373;
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-snow .ql-stroke {
+  stroke: rgba(255, 255, 255, 0.2);
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-snow .ql-fill {
+  fill: rgba(255, 255, 255, 0.5);
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-snow .ql-picker {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-snow .ql-toolbar button:hover .ql-stroke,
+.body-editor-wrap[data-theme="dark"] .ql-snow .ql-toolbar button.ql-active .ql-stroke {
+  stroke: #3b82f6;
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-snow .ql-toolbar button:hover .ql-fill,
+.body-editor-wrap[data-theme="dark"] .ql-snow .ql-toolbar button.ql-active .ql-fill {
+  fill: #3b82f6;
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-snow .ql-picker-label:hover {
+  color: #3b82f6;
+}
+
+.body-editor-wrap[data-theme="dark"] .ql-snow .ql-picker-options {
+  background: #27272a;
+  border-color: var(--q-border);
+  color: var(--q-text);
+}

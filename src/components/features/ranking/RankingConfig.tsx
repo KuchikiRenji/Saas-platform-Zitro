@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react';
+import { Sparkles, Ban, ChevronDown } from 'lucide-react';
 import { RichTextToolbar } from './RichTextToolbar';
 import { VideoItem } from './VideoItem';
 import { BackgroundMusicPanel } from './BackgroundMusicPanel';
@@ -7,8 +7,16 @@ import { RankingGraphics } from './RankingGraphics';
 import { OverlayManager } from './OverlayManager';
 import { TemplateManager } from './TemplateManager';
 import { ProjectManager } from './ProjectManager';
-import { RankingConfig, VideoSource, RichTextFormat } from './types';
+import { RankingConfig, VideoSource, RichTextFormat, SubtitleSettings } from './types';
 import { useTranslation } from '../../../hooks/useTranslation';
+import { SUBTITLE_TEMPLATES } from '../story/StoryVideoConstants';
+
+const RANKING_FONT_OPTIONS = [
+  'Arial', 'Arial Black', 'Impact', 'Georgia', 'Times New Roman',
+  'Courier New', 'Verdana', 'Trebuchet MS', 'Comic Sans MS',
+  'Brush Script MT', 'Lucida Console', 'Palatino Linotype', 'Tahoma',
+  'Lilita One', 'Bangers', 'Permanent Marker', 'Anton', 'Oswald',
+];
 
 interface RankingConfigProps {
   config: RankingConfig;
@@ -141,21 +149,243 @@ export const RankingConfigPanel = ({
           />
         </div>
       </div>
-      <div className="flex items-center justify-between">
-        <label className="text-sm font-semibold text-white">{t('videoRanking.config.captions')}</label>
-        <button
-          onClick={() => onConfigChange({ captionsEnabled: !config.captionsEnabled })}
-          className={`w-12 h-6 rounded-full transition-colors relative ${
-            config.captionsEnabled ? 'bg-blue-600' : 'bg-zinc-700'
-          }`}
-        >
-          <div
-            className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-              config.captionsEnabled ? 'translate-x-7' : 'translate-x-1'
+      {/* ── CAPTIONS: only show when no video has been uploaded ── */}
+      {!config.videos.some((v) => v.file) && (
+        <div className="flex items-center justify-between">
+          <label className="text-sm font-semibold text-white">{t('videoRanking.config.captions')}</label>
+          <button
+            onClick={() => onConfigChange({ captionsEnabled: !config.captionsEnabled })}
+            className={`w-12 h-6 rounded-full transition-colors relative ${
+              config.captionsEnabled ? 'bg-blue-600' : 'bg-zinc-700'
             }`}
-          />
-        </button>
-      </div>
+          >
+            <div
+              className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
+                config.captionsEnabled ? 'translate-x-7' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+      )}
+
+      {/* ── Subtitle Template + Settings (when captions enabled and no video uploaded) ── */}
+      {!config.videos.some((v) => v.file) && config.captionsEnabled && (() => {
+        const sub = config.subtitleSettings || {
+          selectedTemplate: 'custom', position: 'center' as const, font: 'Arial',
+          fontBold: false, color: '#ffffff', fontSize: 28, strokeSize: 0,
+          strokeColor: '#000000', bgColor: '#000000', enableDrag: false,
+        };
+        const updateSub = (patch: Partial<SubtitleSettings>) =>
+          onConfigChange({ subtitleSettings: { ...sub, ...patch } });
+
+        const handleTemplateSelect = (templateId: string) => {
+          const tmpl = SUBTITLE_TEMPLATES.find(t => t.id === templateId);
+          if (!tmpl) return;
+          if (templateId === 'custom') {
+            updateSub({ selectedTemplate: 'custom' });
+          } else if (templateId === 'none') {
+            updateSub({
+              selectedTemplate: 'none', strokeSize: 0, bgColor: 'transparent',
+            });
+          } else {
+            updateSub({
+              selectedTemplate: templateId,
+              font: tmpl.fontFamily,
+              fontBold: tmpl.weight === 'bold' || tmpl.weight === 'black',
+              color: tmpl.color === 'rainbow' ? '#ff0000' : tmpl.color === 'split' ? '#ffffff' : tmpl.color,
+              strokeSize: tmpl.strokeWidth,
+              strokeColor: tmpl.strokeColor === 'transparent' ? '#000000' : tmpl.strokeColor,
+              bgColor: tmpl.bgColor === 'transparent' ? 'transparent' : tmpl.bgColor,
+            });
+          }
+        };
+
+        return (
+          <div className="space-y-5">
+            {/* ── Subtitle Template grid ── */}
+            <div>
+              <label className="block text-sm text-zinc-400 mb-3">Subtitle Template</label>
+              <div className="grid grid-cols-2 gap-2">
+                {SUBTITLE_TEMPLATES.map(template => (
+                  <button
+                    key={template.id}
+                    onClick={() => handleTemplateSelect(template.id)}
+                    className={`h-20 rounded-lg border-2 flex items-center justify-center text-sm font-bold transition-all ${
+                      sub.selectedTemplate === template.id
+                        ? 'border-blue-500 bg-blue-500/10'
+                        : 'border-zinc-700/50 bg-zinc-800/50 hover:border-zinc-600'
+                    }`}
+                    style={{
+                      fontFamily: template.fontFamily,
+                      color: template.color === 'rainbow' ? '#ff0000' : template.color === 'split' ? '#ffffff' : template.color,
+                      textTransform: template.transform as any,
+                      fontStyle: template.style,
+                      fontWeight: template.weight,
+                      WebkitTextStroke: template.strokeWidth > 0 ? `${template.strokeWidth}px ${template.strokeColor}` : undefined,
+                      paintOrder: template.strokeWidth > 0 ? 'stroke fill' : undefined,
+                    }}
+                  >
+                    {template.id === 'none' ? <Ban size={20} className="text-zinc-400" /> : template.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* ── Subtitle Settings ── */}
+            <div className="space-y-4">
+              <h4 className="text-sm font-semibold text-white">Subtitle Settings</h4>
+
+              {/* Enable Subtitle Drag */}
+              <div className="flex items-center justify-between">
+                <label className="text-sm text-zinc-400">Enable Subtitle Drag</label>
+                <button
+                  onClick={() => updateSub({ enableDrag: !sub.enableDrag })}
+                  className={`w-12 h-6 rounded-full transition-colors relative ${sub.enableDrag ? 'bg-blue-600' : 'bg-zinc-700'}`}
+                >
+                  <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-transform ${sub.enableDrag ? 'translate-x-7' : 'translate-x-1'}`} />
+                </button>
+              </div>
+
+              {/* Subtitle Position */}
+              <div className={sub.enableDrag ? 'opacity-40 pointer-events-none' : ''}>
+                <label className="block text-sm text-zinc-400 mb-1.5">
+                  Subtitle Position
+                  {sub.enableDrag && <span className="ml-2 text-xs text-zinc-500">(drag mode)</span>}
+                </label>
+                <div className="relative">
+                  <select
+                    value={sub.position}
+                    onChange={(e) => updateSub({ position: e.target.value as 'top' | 'center' | 'bottom' })}
+                    disabled={sub.enableDrag}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-2.5 text-white focus:outline-none appearance-none cursor-pointer text-sm disabled:cursor-not-allowed"
+                  >
+                    <option value="top">Top</option>
+                    <option value="center">Center</option>
+                    <option value="bottom">Bottom</option>
+                  </select>
+                  <ChevronDown size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+                </div>
+              </div>
+
+              {/* Font */}
+              <div>
+                <label className="block text-sm text-zinc-400 mb-1.5">Font</label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <select
+                      value={sub.font}
+                      onChange={(e) => updateSub({ font: e.target.value })}
+                      className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-2.5 text-white focus:outline-none appearance-none cursor-pointer text-sm"
+                      style={{ fontFamily: sub.font }}
+                    >
+                      {RANKING_FONT_OPTIONS.map(font => (
+                        <option key={font} value={font} style={{ fontFamily: font }}>{font}</option>
+                      ))}
+                    </select>
+                    <ChevronDown size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+                  </div>
+                  <button
+                    onClick={() => updateSub({ fontBold: !sub.fontBold })}
+                    className={`w-10 h-10 rounded-lg font-bold text-sm transition-colors ${sub.fontBold ? 'bg-blue-600 text-white' : 'bg-zinc-800 border border-zinc-700 text-zinc-400'}`}
+                  >
+                    B
+                  </button>
+                </div>
+              </div>
+
+              {/* Font Colour */}
+              <div>
+                <label className="block text-sm text-zinc-400 mb-1.5">Font Colour</label>
+                <div className="flex items-center gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2">
+                  <input
+                    type="color"
+                    value={sub.color}
+                    onChange={(e) => updateSub({ color: e.target.value })}
+                    className="w-6 h-6 rounded border-0 cursor-pointer bg-transparent"
+                  />
+                  <input
+                    type="text"
+                    value={sub.color}
+                    onChange={(e) => updateSub({ color: e.target.value })}
+                    className="flex-1 bg-transparent text-white text-sm focus:outline-none font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Font Size */}
+              <div>
+                <label className="block text-sm text-zinc-400 mb-1.5">Font Size</label>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="range"
+                    min="12"
+                    max="48"
+                    value={sub.fontSize}
+                    onChange={(e) => updateSub({ fontSize: Number(e.target.value) })}
+                    className="flex-1 accent-blue-500 h-1.5"
+                  />
+                  <span className="text-sm text-zinc-400 w-12 text-right">{sub.fontSize} px</span>
+                </div>
+              </div>
+
+              {/* Stroke Size */}
+              <div>
+                <label className="block text-sm text-zinc-400 mb-1.5">Stroke Size</label>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="range"
+                    min="0"
+                    max="10"
+                    value={sub.strokeSize}
+                    onChange={(e) => updateSub({ strokeSize: Number(e.target.value) })}
+                    className="flex-1 accent-blue-500 h-1.5"
+                  />
+                  <span className="text-sm text-zinc-400 w-12 text-right">{sub.strokeSize} px</span>
+                </div>
+              </div>
+
+              {/* Stroke Colour */}
+              <div>
+                <label className="block text-sm text-zinc-400 mb-1.5">Stroke Colour</label>
+                <div className="flex items-center gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2">
+                  <input
+                    type="color"
+                    value={sub.strokeColor}
+                    onChange={(e) => updateSub({ strokeColor: e.target.value })}
+                    className="w-6 h-6 rounded border-0 cursor-pointer bg-transparent"
+                  />
+                  <input
+                    type="text"
+                    value={sub.strokeColor}
+                    onChange={(e) => updateSub({ strokeColor: e.target.value })}
+                    className="flex-1 bg-transparent text-white text-sm focus:outline-none font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Background Colour */}
+              <div>
+                <label className="block text-sm text-zinc-400 mb-1.5">Background Colour</label>
+                <div className="flex items-center gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2">
+                  <input
+                    type="color"
+                    value={sub.bgColor === 'transparent' ? '#000000' : sub.bgColor}
+                    onChange={(e) => updateSub({ bgColor: e.target.value })}
+                    className="w-6 h-6 rounded border-0 cursor-pointer bg-transparent"
+                  />
+                  <input
+                    type="text"
+                    value={sub.bgColor}
+                    onChange={(e) => updateSub({ bgColor: e.target.value })}
+                    className="flex-1 bg-transparent text-white text-sm focus:outline-none font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="space-y-3">
         <label className="block text-sm font-semibold text-white">{t('videoRanking.config.videos')}</label>
         <div className="space-y-3">
@@ -205,7 +435,8 @@ export const RankingConfigPanel = ({
           </span>
         </button>
       </div>
-      <div className="space-y-2">
+      {/* Hidden sections - uncomment to re-enable */}
+      {/* <div className="space-y-2">
         <TransitionSelector
           settings={config.transitionSettings}
           onChange={(settings) => onConfigChange({ transitionSettings: settings })}
@@ -245,7 +476,7 @@ export const RankingConfigPanel = ({
           currentConfig={config}
           onLoadProject={(projectConfig) => onConfigChange(projectConfig)}
         />
-      </div>
+      </div> */}
 
       <div className="space-y-2">
         <label className="block text-sm font-semibold text-white">{t('videoRanking.config.exportQuality')}</label>

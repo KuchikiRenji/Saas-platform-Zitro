@@ -90,7 +90,7 @@ export const MobileBottomNav = ({
           type="button"
         >
           <Settings size={24} strokeWidth={currentView === 'pricing' ? 2.5 : 2} />
-          <span className="text-[10px] font-medium mt-1">{t('nav.settings')}</span>
+          <span className="text-[10px] font-medium mt-1">{t('settings')}</span>
         </button>
       </div>
     </nav>

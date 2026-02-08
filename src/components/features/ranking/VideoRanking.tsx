@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { ArrowLeft, ChevronRight, CheckCircle, Download, Plus } from 'lucide-react';
 import { useTranslation } from '../../../hooks/useTranslation';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { usePaywall } from '../../../hooks/usePaywall';
 import { RankingConfig, VideoSource, RichTextFormat } from './types';
 import { RankingConfigPanel } from './RankingConfig';
@@ -32,6 +33,18 @@ const INITIAL_CONFIG: RankingConfig = {
   ],
   enableTitleDrag: false,
   captionsEnabled: false,
+  subtitleSettings: {
+    selectedTemplate: 'custom',
+    position: 'center',
+    font: 'Arial',
+    fontBold: false,
+    color: '#ffffff',
+    fontSize: 28,
+    strokeSize: 0,
+    strokeColor: '#000000',
+    bgColor: '#000000',
+    enableDrag: false,
+  },
   transitionSettings: {
     type: 'fade',
     duration: 0.5,
@@ -55,6 +68,7 @@ const INITIAL_TEXT_FORMAT: RichTextFormat = {
 };
 export const VideoRanking = ({ onBack }: VideoRankingProps) => {
   const { t } = useTranslation();
+  const isMobile = useIsMobile();
   const { requireFeatureAccess } = usePaywall();
   const [config, setConfig] = useState<RankingConfig>(INITIAL_CONFIG);
   const [textFormat, setTextFormat] = useState<RichTextFormat>(INITIAL_TEXT_FORMAT);
@@ -68,7 +82,14 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
   const generationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const videosWithSrc = config.videos.filter(v => v.link || v.file);
   const duration = videosWithSrc.reduce((total, video) => {
-    return total + (video.clipDuration || VIDEO_DURATION_PER_CLIP_SECONDS);
+    const dur = video.duration ?? 30;
+    const trimS = video.trimStart ?? 0;
+    const trimE = video.trimEnd ?? dur;
+    const clipLen =
+      video.trimEnd != null || video.trimStart != null
+        ? Math.max(0.1, trimE - trimS)
+        : (video.clipDuration || VIDEO_DURATION_PER_CLIP_SECONDS);
+    return total + clipLen;
   }, 0) || 1;
   useEffect(() => {
     return () => {
@@ -1046,29 +1067,13 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
           </div>
         </div>
       )}
-      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        {/* Video preview - at top on mobile, right sidebar on desktop */}
-        <div 
-          className="w-full lg:w-[360px] border-b lg:border-b-0 lg:border-l border-white/5 overflow-hidden h-[240px] min-[375px]:h-[280px] sm:h-[400px] lg:h-full shrink-0 bg-surface-darkest flex-shrink-0 flex flex-col order-1 lg:order-2"
-        >
-          <RankingPreview
-            config={config}
-            textFormat={textFormat}
-            isPlaying={isPlaying}
-            currentTime={currentTime}
-            duration={duration}
-            onPlayPause={() => setIsPlaying(!isPlaying)}
-            onSeek={handleSeek}
-            onTitlePositionChange={handleTitlePositionChange}
-            titlePosition={titlePosition}
-          />
-        </div>
-        {/* Config panel - scrollable below preview on mobile, left side on desktop */}
-        <div 
-          className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar momentum-scroll min-h-0 lg:min-w-0 order-2 lg:order-1" 
+      <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        {/* Config panel + Preview at bottom - scroll to see preview (not always visible) */}
+        <div
+          className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar momentum-scroll min-h-0"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border">
+          <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border pb-safe" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 2rem)' }}>
             <RankingConfigPanel
               config={config}
               textFormat={textFormat}
@@ -1082,6 +1087,36 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
               onAddVideo={handleAddVideo}
               onGenerate={handleGenerate}
             />
+            {/* Preview section - at bottom, after Generate button; scroll to view (not always visible) */}
+            <section
+              className="mt-4 lg:mt-6 scroll-mt-4"
+              aria-label={t('videoRanking.preview')}
+              id="ranking-preview-section"
+            >
+              <h3 className="text-sm font-semibold text-zinc-300 mb-2 px-0.5">
+                {t('videoRanking.preview')}
+              </h3>
+              <div
+                className={
+                  isMobile
+                    ? 'w-[275px] mx-auto rounded-xl overflow-hidden border border-white/10 bg-surface-darkest flex flex-col'
+                    : 'h-[480px] w-full max-w-[360px] mx-auto rounded-xl overflow-hidden border border-white/10 bg-surface-darkest flex flex-col'
+                }
+                style={isMobile ? { height: 488.88 } : undefined}
+              >
+                <RankingPreview
+                  config={config}
+                  textFormat={textFormat}
+                  isPlaying={isPlaying}
+                  currentTime={currentTime}
+                  duration={duration}
+                  onPlayPause={() => setIsPlaying(!isPlaying)}
+                  onSeek={handleSeek}
+                  onTitlePositionChange={handleTitlePositionChange}
+                  titlePosition={titlePosition}
+                />
+              </div>
+            </section>
           </div>
         </div>
       </div>

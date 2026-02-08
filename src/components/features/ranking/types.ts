@@ -11,6 +11,59 @@ export interface VideoSource {
   trimStart?: number;
   trimEnd?: number;
   caption?: ClipCaption;
+  volume?: number;
+  cropEnabled?: boolean;
+  cropValues?: {
+    top: number;
+    right: number;
+    bottom: number;
+    left: number;
+  };
+  transition?: {
+    type: TransitionType;
+    duration: number;
+  };
+  appearance?: {
+    borderColor?: string;
+    borderWidth?: number;
+    opacity?: number;
+    brightness?: number;
+    contrast?: number;
+    saturation?: number;
+  };
+  numberAppearance?: {
+    font: string;
+    bold: boolean;
+    color: string;
+    strokeWidth: number;
+    strokeColor: string;
+  };
+  titleOverlay?: {
+    enabled: boolean;
+    text: string;
+    fontSize: number;
+    color: string;
+    fontFamily?: string;
+    bold?: boolean;
+    strokeWidth?: number;
+    strokeColor?: string;
+    position: 'top' | 'center' | 'bottom';
+  };
+  textAnimation?: CaptionAnimation;
+  textAnimationDuration?: number;
+  textAnimationDelay?: number;
+  voiceoverUrl?: string;
+  voiceoverScript?: string;
+  soundEffects?: SoundEffect[];
+  soundEffectsVolume?: number;
+}
+
+export interface SoundEffect {
+  id: string;
+  name: string;
+  url: string;
+  duration: number;
+  volume: number;
 }
 
 export interface ClipCaption {
@@ -87,6 +140,19 @@ export interface ExportSettings {
   bitrate?: number;
 }
 
+export interface SubtitleSettings {
+  selectedTemplate: string;
+  position: 'top' | 'center' | 'bottom';
+  font: string;
+  fontBold: boolean;
+  color: string;
+  fontSize: number;
+  strokeSize: number;
+  strokeColor: string;
+  bgColor: string;
+  enableDrag: boolean;
+}
+
 export interface RankingConfig {
   title: string;
   titleStroke: number;
@@ -96,6 +162,7 @@ export interface RankingConfig {
   videos: VideoSource[];
   enableTitleDrag: boolean;
   captionsEnabled: boolean;
+  subtitleSettings?: SubtitleSettings;
   transitionSettings: TransitionSettings;
   backgroundMusic?: BackgroundMusic;
   exportSettings: ExportSettings;

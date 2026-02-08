@@ -25,11 +25,12 @@
     "express": "^4.18.2",
     "i18next": "^25.6.3",
     "lucide-react": "^0.554.0",
+    "multer": "^2.0.2",
     "nodemailer": "^7.0.11",
+    "onnxruntime-web": "^1.21.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-i18next": "^16.3.5",
-    "multer": "^2.0.2",
     "square": "^43.2.1",
     "supabase": "^2.67.3"
   },
