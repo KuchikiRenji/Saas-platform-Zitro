@@ -1614,11 +1614,11 @@ export const VideoItem = ({
 
           {/* ── Caption Editor (hidden - do not display) ──────────────────────── */}
           {false && (
-            <CaptionEditor
-              caption={video.caption}
-              clipDuration={video.clipDuration || 5}
-              onChange={handleCaptionChange}
-            />
+          <CaptionEditor
+            caption={video.caption}
+            clipDuration={video.clipDuration || 5}
+            onChange={handleCaptionChange}
+          />
           )}
         </div>
       )}

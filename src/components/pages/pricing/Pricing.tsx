@@ -332,8 +332,8 @@ export const Pricing = ({ onBack }: PricingProps) => {
           !checkoutUrl.startsWith(origin));
 
       if (shouldRedirect && checkoutUrl) {
-        setSuccessMessage('Opening Square payment page...');
-        window.location.href = checkoutUrl;
+        setSuccessMessage('Square invoice opened in a new tab.');
+        window.open(checkoutUrl, '_blank', 'noopener,noreferrer');
         return;
       }
 
