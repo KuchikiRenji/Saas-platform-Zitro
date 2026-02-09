@@ -130,24 +130,66 @@ serve(async (req) => {
     const subscription = subscriptionResult.subscription
     console.log('✅ Subscription created:', subscription?.id)
 
-    // Get invoice URL for payment
-    const invoiceId = subscription?.invoice_ids?.[0]
-    let checkoutUrl = `${Deno.env.get('SITE_URL') || 'http://localhost:3000'}/pricing?success=true`
-
-    if (invoiceId) {
-      // Get invoice to find payment URL
-      const invoiceResponse = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}`, {
+    // Get invoice ID (may appear shortly after create; retry once if missing)
+    let invoiceId = subscription?.invoice_ids?.[0]
+    if (!invoiceId && subscription?.id) {
+      await new Promise((r) => setTimeout(r, 2500))
+      const subGetRes = await fetch(`${SQUARE_API_URL}/v2/subscriptions/${subscription.id}`, {
         headers: {
           'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
           'Square-Version': '2024-01-18',
         },
       })
+      const subGetJson = await subGetRes.json()
+      invoiceId = subGetJson.subscription?.invoice_ids?.[0]
+      if (invoiceId) console.log('✅ Got invoice ID from subscription refetch:', invoiceId)
+    }
 
-      const invoiceResult = await invoiceResponse.json()
-      if (invoiceResponse.ok && invoiceResult.invoice?.public_url) {
-        checkoutUrl = invoiceResult.invoice.public_url
-        console.log('✅ Invoice URL:', checkoutUrl)
+    let checkoutUrl = `${Deno.env.get('SITE_URL') || 'http://localhost:3000'}/pricing?success=true`
+
+    if (invoiceId) {
+      // Get invoice to find payment URL
+      let invoiceResponse = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}`, {
+        headers: {
+          'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+          'Square-Version': '2024-01-18',
+        },
+      })
+      let invoiceResult = await invoiceResponse.json()
+      let invoice = invoiceResult.invoice
+
+      // If no public_url yet, try publishing the invoice (required for Square-hosted payment page)
+      if (invoice && !invoice.public_url && invoice.version != null) {
+        const publishRes = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}/publish`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+            'Square-Version': '2024-01-18',
+          },
+          body: JSON.stringify({ version: invoice.version, idempotency_key: crypto.randomUUID() }),
+        })
+        if (publishRes.ok) {
+          await new Promise((r) => setTimeout(r, 1500))
+          invoiceResponse = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}`, {
+            headers: {
+              'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+              'Square-Version': '2024-01-18',
+            },
+          })
+          invoiceResult = await invoiceResponse.json()
+          invoice = invoiceResult.invoice
+        }
       }
+
+      if (invoice?.public_url) {
+        checkoutUrl = invoice.public_url
+        console.log('✅ Invoice URL:', checkoutUrl)
+      } else {
+        console.warn('⚠️ Invoice has no public_url:', invoice?.status, invoiceResult)
+      }
+    } else {
+      console.warn('⚠️ No invoice ID on subscription')
     }
 
     // Save subscription record
@@ -225,6 +267,8 @@ serve(async (req) => {
                   </ul>
                 </div>
               </div>
+              
+              <p style="font-size: 16px; margin-bottom: 20px;">If you need to complete or retry payment, use the link below:</p>
               
               <div style="text-align: center; margin: 30px 0;">
                 <a href="${checkoutUrl}" style="display: inline-block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; text-decoration: none; padding: 15px 30px; border-radius: 8px; font-weight: bold; font-size: 16px;">

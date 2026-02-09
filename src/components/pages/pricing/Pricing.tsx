@@ -283,22 +283,52 @@ export const Pricing = ({ onBack }: PricingProps) => {
     setErrorMessage(null);
     
     try {
-      // Create subscription and send invoice email - stays on same page
-      // No windows opened, no redirects - user stays on pricing page with auth preserved
-      await invokeEdgeFunction<{ url?: string }>('square-create-subscription-checkout', {
-        plan_id: planId,
-        interval: isAnnual ? 'annual' : 'monthly'
-      }); 
+      // Create subscription and get checkout URL so user can complete billing in-app
+      const result = await invokeEdgeFunction<{ url?: string; subscription_id?: string; data?: { url?: string } }>(
+        'square-create-subscription-checkout',
+        {
+          plan_id: planId,
+          interval: isAnnual ? 'annual' : 'monthly',
+        }
+      );
 
-      // Subscription created and invoice email sent successfully
-      console.log('✅ Subscription created - invoice sent to email');
       setProcessingPlanId(null);
-      setSuccessMessage('Subscription request received! Please check your email for the invoice and payment instructions.');
-      
-      // Clear success message after 10 seconds
-      setTimeout(() => {
-        setSuccessMessage(null);
-      }, 10000);
+
+      // Support both direct { url } and wrapped { data: { url } } responses
+      const checkoutUrl =
+        typeof result?.url === 'string'
+          ? result.url
+          : typeof (result as { data?: { url?: string } })?.data?.url === 'string'
+            ? (result as { data: { url: string } }).data.url
+            : undefined;
+
+      if (typeof window !== 'undefined') {
+        console.log('🔗 Checkout response:', { hasUrl: !!checkoutUrl, url: checkoutUrl ? `${checkoutUrl.slice(0, 50)}...` : null });
+      }
+
+      // If we got a checkout URL (Square invoice page), redirect so user pays in-app
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const isExternalCheckout =
+        checkoutUrl &&
+        checkoutUrl.startsWith('http') &&
+        !checkoutUrl.startsWith(origin) &&
+        !checkoutUrl.includes('/pricing?success=true');
+
+      if (isExternalCheckout) {
+        setSuccessMessage('Redirecting to secure checkout...');
+        setTimeout(() => {
+          if (typeof window !== 'undefined' && checkoutUrl) {
+            window.location.href = checkoutUrl;
+          }
+        }, 600);
+        return;
+      }
+
+      // Fallback: no external URL (e.g. invoice not ready); user may have received email link
+      setSuccessMessage(
+        'Subscription started. If you have a payment link in your email, open it to complete billing. You can also try again in a moment.'
+      );
+      setTimeout(() => setSuccessMessage(null), 10000);
     } catch (err) {
       // Improve error message handling to avoid confusion with user registration
       let errorMessage = err instanceof Error ? err.message : t('common.error');
