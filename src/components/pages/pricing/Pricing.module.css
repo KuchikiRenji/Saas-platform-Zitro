@@ -252,22 +252,16 @@
   padding-top: 1.5rem;
 }
 
-@media (max-width: 375px) {
+@media (max-width: 425px) {
   .plansGrid {
     gap: 1rem;
     padding-top: 1rem;
   }
 }
 
-@media (min-width: 376px) {
-  .plansGrid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 0.75rem;
-  }
-}
-
 @media (min-width: 640px) {
   .plansGrid {
+    grid-template-columns: repeat(2, 1fr);
     gap: 1rem;
     padding-top: 1.75rem;
   }

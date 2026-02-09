@@ -733,3 +733,62 @@
   left: 50% !important;
   transform: translateX(-50%) !important;
 }
+
+/* ==========================================================================
+   Auth email verification OTP
+   - ≥ 425px: single row (8 cells). < 425px: two rows (4+4).
+   - Each cell is fixed size (2.5rem × 2.75rem) in both layouts.
+   ========================================================================== */
+.auth-otp-section {
+  container-type: inline-size;
+  container-name: auth-otp-section;
+}
+#root .auth-otp-grid,
+.auth-otp-grid {
+  display: grid !important;
+  grid-template-columns: repeat(8, 2.5rem) !important;
+  grid-auto-rows: 2.75rem !important;
+  gap: 0.5rem !important;
+  width: max-content !important;
+  max-width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+/* Viewport narrow: two rows, same cell size */
+@media (max-width: 425px) {
+  #root .auth-otp-grid,
+  .auth-otp-grid {
+    grid-template-columns: repeat(4, 2.5rem) !important;
+  }
+}
+/* Card/section narrow: two rows, same cell size */
+@container auth-otp-section (max-width: 425px) {
+  #root .auth-otp-grid,
+  .auth-otp-grid {
+    grid-template-columns: repeat(4, 2.5rem) !important;
+  }
+}
+/* Keep each OTP input fixed to cell size (no stretch/shrink between layouts) */
+.auth-otp-grid input,
+.auth-otp-grid-row input {
+  width: 2.5rem !important;
+  min-width: 2.5rem !important;
+  height: 2.75rem !important;
+  min-height: 2.75rem !important;
+  box-sizing: border-box !important;
+}
+/* Two-row layout (viewport ≤ 425px): 4 inputs per row × 2 rows */
+.auth-otp-grid-two-rows {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0.5rem !important;
+  width: max-content !important;
+  max-width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+.auth-otp-grid-row {
+  display: grid !important;
+  grid-template-columns: repeat(4, 2.5rem) !important;
+  gap: 0.5rem !important;
+}

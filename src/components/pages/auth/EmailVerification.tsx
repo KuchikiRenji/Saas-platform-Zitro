@@ -1,8 +1,13 @@
 import { useState, useRef, useEffect } from 'react';
-import { ArrowLeft, Mail, CheckCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle } from 'lucide-react';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useMediaQuery } from '../../../hooks/useTouchGestures';
 import { AuthBackground } from './AuthBackground';
+
+const OTP_VIEWPORT_BREAK = 425;
+const inputClassName =
+  'w-full min-w-0 h-9 sm:h-11 text-center text-base sm:text-lg font-bold bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-lg sm:rounded-xl text-[var(--color-text-primary)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors';
 
 interface EmailVerificationProps {
   email: string;
@@ -14,6 +19,7 @@ interface EmailVerificationProps {
 export const EmailVerification = ({ email, onBack, onSuccess, onNavigateToLogin }: EmailVerificationProps) => {
   const { t } = useTranslation();
   const { verifyOtp, resendConfirmationEmail, isAuthenticated } = useAuth();
+  const isNarrowViewport = useMediaQuery(`(max-width: ${OTP_VIEWPORT_BREAK}px)`);
   const [otp, setOtp] = useState(['', '', '', '', '', '', '', '']);
   const [errors, setErrors] = useState<{ general?: string }>({});
   const [isLoading, setIsLoading] = useState(false);
@@ -185,11 +191,11 @@ export const EmailVerification = ({ email, onBack, onSuccess, onNavigateToLogin 
         </header>
 
         <section
-          className="bg-[var(--color-surface)] border border-[var(--color-border-default)] rounded-2xl p-8 md:backdrop-blur-xl"
+          className="auth-otp-section bg-[var(--color-surface)] border border-[var(--color-border-default)] rounded-2xl p-4 sm:p-6 md:p-8 md:backdrop-blur-xl overflow-hidden min-w-0"
           role="main"
           aria-label={t('auth.verifyEmail')}
         >
-          <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+          <form onSubmit={handleSubmit} className="space-y-6 min-w-0" noValidate>
             {errors.general && (
               <div role="alert" className="p-3 rounded-xl bg-[var(--color-brand-error)]/10 border border-[var(--color-brand-error)]/20">
                 <p className="text-sm text-[var(--color-brand-error)]">{errors.general}</p>
@@ -203,31 +209,78 @@ export const EmailVerification = ({ email, onBack, onSuccess, onNavigateToLogin 
               </div>
             )}
 
-            <div className="space-y-4">
+            <div className="space-y-4 min-w-0">
               <label htmlFor="otp-0" className="block text-sm font-medium text-[var(--color-text-primary)] text-center">
                 {t('auth.verificationCode')}
               </label>
-              <div className="flex justify-center gap-1.5 sm:gap-2 max-w-full mx-auto px-2">
-                {otp.map((digit, index) => (
-                  <input
-                    key={index}
-                    id={`otp-${index}`}
-                    ref={(el) => {
-                      inputRefs.current[index] = el;
-                    }}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={1}
-                    value={digit}
-                    onChange={(e) => handleOtpChange(index, e.target.value)}
-                    onKeyDown={(e) => handleKeyDown(index, e)}
-                    onPaste={index === 0 ? handlePaste : undefined}
-                    className="w-9 h-9 sm:w-11 sm:h-11 text-center text-base sm:text-lg font-bold bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-lg sm:rounded-xl text-[var(--color-text-primary)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors flex-shrink-0"
-                    aria-label={`${t('auth.digit')} ${index + 1}`}
-                    disabled={isLoading}
-                  />
-                ))}
-              </div>
+              {isNarrowViewport ? (
+                <div className="auth-otp-grid-two-rows w-full min-w-0 max-w-full mx-auto">
+                  <div className="auth-otp-grid-row">
+                    {[0, 1, 2, 3].map((index) => (
+                      <input
+                        key={index}
+                        id={`otp-${index}`}
+                        ref={(el) => {
+                          inputRefs.current[index] = el;
+                        }}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={1}
+                        value={otp[index]}
+                        onChange={(e) => handleOtpChange(index, e.target.value)}
+                        onKeyDown={(e) => handleKeyDown(index, e)}
+                        onPaste={index === 0 ? handlePaste : undefined}
+                        className={inputClassName}
+                        aria-label={`${t('auth.digit')} ${index + 1}`}
+                        disabled={isLoading}
+                      />
+                    ))}
+                  </div>
+                  <div className="auth-otp-grid-row">
+                    {[4, 5, 6, 7].map((index) => (
+                      <input
+                        key={index}
+                        id={`otp-${index}`}
+                        ref={(el) => {
+                          inputRefs.current[index] = el;
+                        }}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={1}
+                        value={otp[index]}
+                        onChange={(e) => handleOtpChange(index, e.target.value)}
+                        onKeyDown={(e) => handleKeyDown(index, e)}
+                        onPaste={index === 4 ? handlePaste : undefined}
+                        className={inputClassName}
+                        aria-label={`${t('auth.digit')} ${index + 1}`}
+                        disabled={isLoading}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="auth-otp-grid w-full min-w-0 max-w-full mx-auto">
+                  {otp.map((digit, index) => (
+                    <input
+                      key={index}
+                      id={`otp-${index}`}
+                      ref={(el) => {
+                        inputRefs.current[index] = el;
+                      }}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={1}
+                      value={digit}
+                      onChange={(e) => handleOtpChange(index, e.target.value)}
+                      onKeyDown={(e) => handleKeyDown(index, e)}
+                      onPaste={index === 0 ? handlePaste : undefined}
+                      className={inputClassName}
+                      aria-label={`${t('auth.digit')} ${index + 1}`}
+                      disabled={isLoading}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
             <button
