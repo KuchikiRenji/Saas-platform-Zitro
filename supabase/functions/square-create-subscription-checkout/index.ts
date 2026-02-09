@@ -130,10 +130,11 @@ serve(async (req) => {
     const subscription = subscriptionResult.subscription
     console.log('✅ Subscription created:', subscription?.id)
 
-    // Get invoice ID (may appear shortly after create; retry once if missing)
+    // Get invoice ID — subscription invoices may appear with a delay; retry with backoff so we can redirect to Square pay page
     let invoiceId = subscription?.invoice_ids?.[0]
-    if (!invoiceId && subscription?.id) {
-      await new Promise((r) => setTimeout(r, 2500))
+    const invoiceIdDelays = [2000, 3500, 5500, 8000]
+    for (let i = 0; i < invoiceIdDelays.length && !invoiceId && subscription?.id; i++) {
+      await new Promise((r) => setTimeout(r, invoiceIdDelays[i]))
       const subGetRes = await fetch(`${SQUARE_API_URL}/v2/subscriptions/${subscription.id}`, {
         headers: {
           'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
@@ -142,13 +143,18 @@ serve(async (req) => {
       })
       const subGetJson = await subGetRes.json()
       invoiceId = subGetJson.subscription?.invoice_ids?.[0]
-      if (invoiceId) console.log('✅ Got invoice ID from subscription refetch:', invoiceId)
+      if (invoiceId) {
+        console.log('✅ Got invoice ID from subscription refetch:', invoiceId)
+        break
+      }
+      console.log('⏳ No invoice_id yet, retry', i + 1, 'of', invoiceIdDelays.length)
     }
 
-    let checkoutUrl = `${Deno.env.get('SITE_URL') || 'http://localhost:3000'}/pricing?success=true`
+    const siteOrigin = `${Deno.env.get('SITE_URL') || 'http://localhost:3000'}`.replace(/\/$/, '')
+    let checkoutUrl = `${siteOrigin}/pricing?success=true`
+    let redirectReady = false
 
     if (invoiceId) {
-      // Get invoice to find payment URL
       let invoiceResponse = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}`, {
         headers: {
           'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
@@ -158,7 +164,7 @@ serve(async (req) => {
       let invoiceResult = await invoiceResponse.json()
       let invoice = invoiceResult.invoice
 
-      // If no public_url yet, try publishing the invoice (required for Square-hosted payment page)
+      // public_url appears after publish (and sometimes after scheduled date). Publish if needed, then poll.
       if (invoice && !invoice.public_url && invoice.version != null) {
         const publishRes = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}/publish`, {
           method: 'POST',
@@ -169,8 +175,16 @@ serve(async (req) => {
           },
           body: JSON.stringify({ version: invoice.version, idempotency_key: crypto.randomUUID() }),
         })
-        if (publishRes.ok) {
-          await new Promise((r) => setTimeout(r, 1500))
+        const publishJson = await publishRes.json().catch(() => ({}))
+        if (!publishRes.ok) {
+          console.warn('⚠️ Invoice publish failed:', publishRes.status, publishJson)
+        } else {
+          console.log('✅ Invoice publish requested, polling for public_url')
+        }
+        // Poll for public_url — Square adds it after publish (and possibly a short delay)
+        const refetchDelays = [2000, 3500, 5000, 7000]
+        for (const delay of refetchDelays) {
+          await new Promise((r) => setTimeout(r, delay))
           invoiceResponse = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}`, {
             headers: {
               'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
@@ -179,17 +193,126 @@ serve(async (req) => {
           })
           invoiceResult = await invoiceResponse.json()
           invoice = invoiceResult.invoice
+          if (invoice?.public_url) {
+            console.log('✅ Got public_url after', delay, 'ms wait')
+            break
+          }
         }
       }
 
       if (invoice?.public_url) {
         checkoutUrl = invoice.public_url
-        console.log('✅ Invoice URL:', checkoutUrl)
+        redirectReady = true
+        console.log('✅ Invoice URL (redirect user to Square pay page):', checkoutUrl)
       } else {
-        console.warn('⚠️ Invoice has no public_url:', invoice?.status, invoiceResult)
+        console.warn('⚠️ Invoice has no public_url after retries. status:', invoice?.status, 'invoice_id:', invoiceId)
       }
     } else {
-      console.warn('⚠️ No invoice ID on subscription')
+      // Fallback: subscription.invoice_ids may be empty; find invoice by searching this customer's invoices (newest first)
+      console.log('⏳ Trying to find invoice by searching invoices for customer...')
+      const searchRes = await fetch(`${SQUARE_API_URL}/v2/invoices/search`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+          'Square-Version': '2024-01-18',
+        },
+        body: JSON.stringify({
+          query: {
+            filter: {
+              location_ids: [SQUARE_LOCATION_ID],
+              customer_ids: [customerId],
+            },
+            sort: { field: 'INVOICE_SORT_DATE', order: 'DESC' },
+          },
+          limit: 20,
+        }),
+      })
+      const searchJson = await searchRes.json()
+      const invoices = searchJson.invoices || []
+      const subInvoice = invoices.find((inv: { subscription_id?: string }) => inv.subscription_id === subscription?.id)
+      if (subInvoice?.id) {
+        invoiceId = subInvoice.id
+        console.log('✅ Found invoice via list by subscription_id:', invoiceId)
+        // Fetch full invoice, publish if needed, get public_url
+        let invRes = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}`, {
+          headers: {
+            'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+            'Square-Version': '2024-01-18',
+          },
+        })
+        let invResult = await invRes.json()
+        let inv = invResult.invoice
+        if (inv && !inv.public_url && inv.version != null) {
+          const pubRes = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}/publish`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+              'Square-Version': '2024-01-18',
+            },
+            body: JSON.stringify({ version: inv.version, idempotency_key: crypto.randomUUID() }),
+          })
+          if (pubRes.ok) {
+            for (const d of [2000, 3500, 5000]) {
+              await new Promise((r) => setTimeout(r, d))
+              invRes = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}`, {
+                headers: {
+                  'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+                  'Square-Version': '2024-01-18',
+                },
+              })
+              invResult = await invRes.json()
+              inv = invResult.invoice
+              if (inv?.public_url) break
+            }
+          }
+        }
+        if (inv?.public_url) {
+          checkoutUrl = inv.public_url
+          redirectReady = true
+          console.log('✅ Invoice URL from list fallback:', checkoutUrl)
+        }
+      } else {
+        console.warn('⚠️ No invoice ID on subscription after retries and no invoice found in list. subscription_id:', subscription?.id)
+      }
+    }
+
+    // Last-resort: if we still have no Square URL, create a Checkout payment link so the user can pay on Square immediately (one-time payment for first period).
+    if (!redirectReady && checkoutUrl.startsWith(siteOrigin)) {
+      const amountCents = Math.round(Number(plan.price_monthly) || 0)
+      if (amountCents > 0) {
+        try {
+          const plRes = await fetch(`${SQUARE_API_URL}/v2/online-checkout/payment-links`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+              'Square-Version': '2024-01-18',
+            },
+            body: JSON.stringify({
+              idempotency_key: crypto.randomUUID(),
+              quick_pay: {
+                name: `${plan.name} – First payment`,
+                price_money: { amount: amountCents, currency: 'CAD' },
+                location_id: SQUARE_LOCATION_ID,
+              },
+            }),
+          })
+          const plJson = await plRes.json()
+          const paymentLink = plJson.payment_link
+          const linkUrl = paymentLink?.long_url || paymentLink?.url
+          if (typeof linkUrl === 'string' && linkUrl.startsWith('http')) {
+            checkoutUrl = linkUrl
+            redirectReady = true
+            console.log('✅ Using Checkout payment link as fallback (quick_pay):', checkoutUrl)
+          } else if (plJson.errors?.length) {
+            console.warn('⚠️ Checkout payment link failed:', plJson.errors[0])
+          }
+        } catch (e) {
+          console.warn('⚠️ Checkout payment link error:', e)
+        }
+      }
     }
 
     // Save subscription record
@@ -268,11 +391,11 @@ serve(async (req) => {
                 </div>
               </div>
               
-              <p style="font-size: 16px; margin-bottom: 20px;">If you need to complete or retry payment, use the link below:</p>
+              <p style="font-size: 16px; margin-bottom: 20px;">You should have been redirected to the invoice page. If not, use the link below to complete or retry payment:</p>
               
               <div style="text-align: center; margin: 30px 0;">
                 <a href="${checkoutUrl}" style="display: inline-block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; text-decoration: none; padding: 15px 30px; border-radius: 8px; font-weight: bold; font-size: 16px;">
-                  Complete Your Subscription
+                  Open Invoice / Complete Payment
                 </a>
               </div>
               
@@ -314,10 +437,11 @@ serve(async (req) => {
       // Don't fail the subscription if email fails
     }
 
-    console.log('✅ Returning checkout URL:', checkoutUrl)
+    console.log('✅ Returning:', { url: checkoutUrl, redirect_ready: redirectReady, subscription_id: subscription?.id })
 
     return new Response(JSON.stringify({ 
       url: checkoutUrl,
+      redirect_ready: redirectReady,
       subscription_id: subscription?.id,
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

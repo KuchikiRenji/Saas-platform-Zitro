@@ -283,8 +283,9 @@ export const Pricing = ({ onBack }: PricingProps) => {
     setErrorMessage(null);
     
     try {
-      // Create subscription and get checkout URL so user can complete billing in-app
-      const result = await invokeEdgeFunction<{ url?: string; subscription_id?: string; data?: { url?: string } }>(
+      // Get Started → edge function creates subscription + invoice → returns url → redirect to Square pay page when url is available.
+      type CheckoutResult = { url?: string; redirect_ready?: boolean; subscription_id?: string; data?: { url?: string } };
+      const result = await invokeEdgeFunction<CheckoutResult>(
         'square-create-subscription-checkout',
         {
           plan_id: planId,
@@ -294,41 +295,53 @@ export const Pricing = ({ onBack }: PricingProps) => {
 
       setProcessingPlanId(null);
 
-      // Support both direct { url } and wrapped { data: { url } } responses
+      // Support direct { url } and wrapped { data: { url } } responses
       const checkoutUrl =
         typeof result?.url === 'string'
           ? result.url
           : typeof (result as { data?: { url?: string } })?.data?.url === 'string'
             ? (result as { data: { url: string } }).data.url
             : undefined;
+      const redirectReady = Boolean((result as CheckoutResult)?.redirect_ready);
 
       if (typeof window !== 'undefined') {
-        console.log('🔗 Checkout response:', { hasUrl: !!checkoutUrl, url: checkoutUrl ? `${checkoutUrl.slice(0, 50)}...` : null });
+        console.log('🔗 Checkout response:', {
+          hasUrl: !!checkoutUrl,
+          redirect_ready: redirectReady,
+          urlPreview: checkoutUrl ? checkoutUrl.slice(0, 80) + (checkoutUrl.length > 80 ? '...' : '') : null,
+        });
       }
 
-      // If we got a checkout URL (Square invoice page), redirect so user pays in-app
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const isExternalCheckout =
-        checkoutUrl &&
-        checkoutUrl.startsWith('http') &&
-        !checkoutUrl.startsWith(origin) &&
-        !checkoutUrl.includes('/pricing?success=true');
+      const isOurFallbackUrl =
+        typeof checkoutUrl === 'string' &&
+        (checkoutUrl === `${origin}/pricing?success=true` || checkoutUrl.includes('/pricing?success=true'));
 
-      if (isExternalCheckout) {
-        setSuccessMessage('Redirecting to secure checkout...');
-        setTimeout(() => {
-          if (typeof window !== 'undefined' && checkoutUrl) {
-            window.location.href = checkoutUrl;
-          }
-        }, 600);
+      // Redirect to Square (or any external payment page) so Square pay page opens directly
+      const shouldRedirect =
+        typeof window !== 'undefined' &&
+        typeof checkoutUrl === 'string' &&
+        checkoutUrl.startsWith('http') &&
+        !isOurFallbackUrl &&
+        (redirectReady ||
+          checkoutUrl.includes('squareup.com') ||
+          checkoutUrl.includes('squareupsandbox.com') ||
+          checkoutUrl.includes('square.com') ||
+          checkoutUrl.includes('square.site') ||
+          checkoutUrl.includes('square.link') ||
+          !checkoutUrl.startsWith(origin));
+
+      if (shouldRedirect && checkoutUrl) {
+        setSuccessMessage('Opening Square payment page...');
+        window.location.href = checkoutUrl;
         return;
       }
 
-      // Fallback: no external URL (e.g. invoice not ready); user may have received email link
+      // Backend returned fallback URL (invoice not ready in time); suggest retry or email link
       setSuccessMessage(
-        'Subscription started. If you have a payment link in your email, open it to complete billing. You can also try again in a moment.'
+        'Subscription created. The payment page could not be opened yet. Please try "Get Started" again in a moment, or use the payment link in your email.'
       );
-      setTimeout(() => setSuccessMessage(null), 10000);
+      setTimeout(() => setSuccessMessage(null), 12000);
     } catch (err) {
       // Improve error message handling to avoid confusion with user registration
       let errorMessage = err instanceof Error ? err.message : t('common.error');
