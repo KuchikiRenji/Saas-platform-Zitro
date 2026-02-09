@@ -7,17 +7,24 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.5rem;
+  padding: 1rem;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   animation: fadeIn 0.3s ease-out;
 }
 
 .modal {
   width: 100%;
   max-width: 480px;
+  max-height: calc(100dvh - 2rem);
+  min-height: 0;
   background: linear-gradient(180deg, #18181b 0%, #09090b 100%);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 2rem;
   position: relative;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5),
               0 0 40px rgba(59, 130, 246, 0.1);
@@ -45,10 +52,15 @@
 
 .content {
   padding: 3rem 2rem 2.5rem;
+  padding-bottom: max(2.5rem, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+  flex: 1;
 }
 
 .header {
@@ -232,16 +244,27 @@
 }
 
 @media (max-width: 480px) {
+  .overlay {
+    padding: 0.75rem;
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  }
+
   .modal {
     border-radius: 1.5rem;
+    max-height: calc(100dvh - 1.5rem);
   }
-  
+
   .content {
-    padding: 2.5rem 1.5rem 2rem;
+    padding: 2.5rem 1.5rem;
+    padding-bottom: max(2rem, calc(env(safe-area-inset-bottom) + 1rem));
   }
-  
+
   .title {
     font-size: 1.5rem;
+  }
+
+  .authPrompt {
+    padding-bottom: 0.5rem;
   }
 }
 
