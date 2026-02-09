@@ -56,6 +56,9 @@ export interface VideoSource {
   voiceoverScript?: string;
   soundEffects?: SoundEffect[];
   soundEffectsVolume?: number;
+  enableVideoDrag?: boolean;
+  /** When enableVideoDrag is true, position of the video strip in preview (percent 0–100). */
+  videoDragPosition?: { x: number; y: number };
 }
 
 export interface SoundEffect {

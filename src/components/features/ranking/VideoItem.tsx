@@ -868,6 +868,24 @@ export const VideoItem = ({
       {hasMedia && (
         <div className="space-y-3 pt-2 border-t border-white/5">
 
+          {/* ── Video Drag ───────────────────────────────────── */}
+          <div className="flex items-center justify-between">
+            <label className="text-sm font-semibold text-white">Video Drag</label>
+            <button
+              type="button"
+              onClick={() => onUpdate(video.id, { enableVideoDrag: !(video.enableVideoDrag ?? false) })}
+              className={`w-12 h-6 rounded-full transition-colors relative ${
+                (video.enableVideoDrag ?? false) ? 'bg-blue-600' : 'bg-zinc-700'
+              }`}
+            >
+              <div
+                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
+                  (video.enableVideoDrag ?? false) ? 'translate-x-7' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* ── Add Voiceover button ─────────────────────────── */}
           <button
             type="button"
@@ -1563,21 +1581,6 @@ export const VideoItem = ({
             />
           </div>
 
-          {/* ── Sound Effects Volume ──────────────────────────── */}
-          <div className="p-3 bg-zinc-800/50 rounded-lg space-y-2">
-            <div className="flex items-center gap-2">
-              <Music size={15} className="text-zinc-400" />
-              <span className="text-sm text-white font-medium">Sound Effects Volume: {video.soundEffectsVolume ?? 100}%</span>
-            </div>
-            <input
-              type="range"
-              min="0" max="200"
-              value={video.soundEffectsVolume ?? 100}
-              onChange={(e) => onUpdate(video.id, { soundEffectsVolume: Number(e.target.value) } as any)}
-              className="w-full h-1.5 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-            />
-          </div>
-
           {/* ── Transition ──────────────────────────────────────── */}
           <div className="p-3 bg-zinc-800/50 rounded-lg space-y-2">
             <div className="flex items-center justify-between">
@@ -1609,12 +1612,14 @@ export const VideoItem = ({
             }}
           />
 
-          {/* ── Caption Editor (existing) ──────────────────────── */}
-          <CaptionEditor
-            caption={video.caption}
-            clipDuration={video.clipDuration || 5}
-            onChange={handleCaptionChange}
-          />
+          {/* ── Caption Editor (hidden - do not display) ──────────────────────── */}
+          {false && (
+            <CaptionEditor
+              caption={video.caption}
+              clipDuration={video.clipDuration || 5}
+              onChange={handleCaptionChange}
+            />
+          )}
         </div>
       )}
 

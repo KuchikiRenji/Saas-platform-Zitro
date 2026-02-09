@@ -181,6 +181,14 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
   const handleTitlePositionChange = useCallback((x: number, y: number) => {
     setTitlePosition({ x, y });
   }, []);
+  const handleVideoPositionChange = useCallback((videoId: string, x: number, y: number) => {
+    setConfig((prev) => ({
+      ...prev,
+      videos: prev.videos.map((v) =>
+        v.id === videoId ? { ...v, videoDragPosition: { x, y } } : v
+      ),
+    }));
+  }, []);
   const handleGenerate = useCallback(async () => {
     const exportVideos = config.videos.filter((v) => v.file || v.link);
     if (exportVideos.length === 0) {
@@ -1068,28 +1076,35 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         </div>
       )}
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-        {/* Config panel + Preview at bottom - scroll to see preview (not always visible) */}
+        {/* Desktop: options left, preview right. Mobile: stacked (options then preview below) */}
         <div
           className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar momentum-scroll min-h-0"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          <div className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border pb-safe" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 2rem)' }}>
-            <RankingConfigPanel
-              config={config}
-              textFormat={textFormat}
-              onConfigChange={handleConfigChange}
-              onTextFormatChange={handleTextFormatChange}
-              onTitleChange={handleTitleChange}
-              onVideoUpdate={handleVideoUpdate}
-              onVideoMoveUp={handleVideoMoveUp}
-              onVideoMoveDown={handleVideoMoveDown}
-              onVideoDelete={handleVideoDelete}
-              onAddVideo={handleAddVideo}
-              onGenerate={handleGenerate}
-            />
-            {/* Preview section - at bottom, after Generate button; scroll to view (not always visible) */}
+          <div
+            className="p-3 min-[375px]:p-4 sm:p-6 max-w-full box-border pb-safe flex flex-col lg:flex-row lg:items-start lg:gap-6"
+            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 2rem)' }}
+          >
+            {/* Left: config / options */}
+            <div className="w-full lg:flex-1 lg:min-w-0">
+              <RankingConfigPanel
+                config={config}
+                textFormat={textFormat}
+                onConfigChange={handleConfigChange}
+                onTextFormatChange={handleTextFormatChange}
+                onTitleChange={handleTitleChange}
+                onVideoUpdate={handleVideoUpdate}
+                onVideoMoveUp={handleVideoMoveUp}
+                onVideoMoveDown={handleVideoMoveDown}
+                onVideoDelete={handleVideoDelete}
+                onAddVideo={handleAddVideo}
+                onGenerate={handleGenerate}
+              />
+            </div>
+
+            {/* Right: video preview (desktop) or below (mobile) */}
             <section
-              className="mt-4 lg:mt-6 scroll-mt-4"
+              className="mt-4 lg:mt-0 lg:sticky lg:top-4 lg:w-[360px] lg:flex-shrink-0 scroll-mt-4"
               aria-label={t('videoRanking.preview')}
               id="ranking-preview-section"
             >
@@ -1100,7 +1115,7 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
                 className={
                   isMobile
                     ? 'w-[275px] mx-auto rounded-xl overflow-hidden border border-white/10 bg-surface-darkest flex flex-col'
-                    : 'h-[480px] w-full max-w-[360px] mx-auto rounded-xl overflow-hidden border border-white/10 bg-surface-darkest flex flex-col'
+                    : 'h-[480px] w-full max-w-[360px] mx-auto lg:mx-0 rounded-xl overflow-hidden border border-white/10 bg-surface-darkest flex flex-col'
                 }
                 style={isMobile ? { height: 488.88 } : undefined}
               >
@@ -1114,6 +1129,7 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
                   onSeek={handleSeek}
                   onTitlePositionChange={handleTitlePositionChange}
                   titlePosition={titlePosition}
+                  onVideoPositionChange={handleVideoPositionChange}
                 />
               </div>
             </section>

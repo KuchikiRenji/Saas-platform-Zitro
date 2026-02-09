@@ -149,27 +149,25 @@ export const RankingConfigPanel = ({
           />
         </div>
       </div>
-      {/* ── CAPTIONS: only show when no video has been uploaded ── */}
-      {!config.videos.some((v) => v.file) && (
-        <div className="flex items-center justify-between">
-          <label className="text-sm font-semibold text-white">{t('videoRanking.config.captions')}</label>
-          <button
-            onClick={() => onConfigChange({ captionsEnabled: !config.captionsEnabled })}
-            className={`w-12 h-6 rounded-full transition-colors relative ${
-              config.captionsEnabled ? 'bg-blue-600' : 'bg-zinc-700'
+      {/* ── CAPTIONS: under Background, above Videos ── */}
+      <div className="flex items-center justify-between">
+        <label className="text-sm font-semibold text-white">{t('videoRanking.config.captions')}</label>
+        <button
+          onClick={() => onConfigChange({ captionsEnabled: !config.captionsEnabled })}
+          className={`w-12 h-6 rounded-full transition-colors relative ${
+            config.captionsEnabled ? 'bg-blue-600' : 'bg-zinc-700'
+          }`}
+        >
+          <div
+            className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
+              config.captionsEnabled ? 'translate-x-7' : 'translate-x-1'
             }`}
-          >
-            <div
-              className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-                config.captionsEnabled ? 'translate-x-7' : 'translate-x-1'
-              }`}
-            />
-          </button>
-        </div>
-      )}
+          />
+        </button>
+      </div>
 
-      {/* ── Subtitle Template + Settings (when captions enabled and no video uploaded) ── */}
-      {!config.videos.some((v) => v.file) && config.captionsEnabled && (() => {
+      {/* ── Subtitle Template + Settings (when captions enabled) ── */}
+      {config.captionsEnabled && (() => {
         const sub = config.subtitleSettings || {
           selectedTemplate: 'custom', position: 'center' as const, font: 'Arial',
           fontBold: false, color: '#ffffff', fontSize: 28, strokeSize: 0,

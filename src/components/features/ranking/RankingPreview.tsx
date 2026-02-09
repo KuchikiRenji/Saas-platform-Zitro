@@ -45,6 +45,7 @@ interface RankingPreviewProps {
   onSeek: (time: number) => void;
   onTitlePositionChange?: (x: number, y: number) => void;
   titlePosition?: { x: number; y: number };
+  onVideoPositionChange?: (videoId: string, x: number, y: number) => void;
 }
 // Ranking Graphic Display Component for Preview
 function RankingGraphicDisplay({ rank, graphic }: { rank: number; graphic: RankingConfig['rankingGraphic'] }) {
@@ -150,6 +151,7 @@ export const RankingPreview = ({
   onSeek,
   onTitlePositionChange,
   titlePosition = { x: 50, y: 8 },
+  onVideoPositionChange,
 }: RankingPreviewProps) => {
   const isMobile = useIsMobile();
   const [isMuted, setIsMuted] = useState(true);
@@ -157,6 +159,8 @@ export const RankingPreview = ({
   const [localTitlePos, setLocalTitlePos] = useState(titlePosition);
   const [isDraggingSubtitle, setIsDraggingSubtitle] = useState(false);
   const [subtitlePos, setSubtitlePos] = useState({ x: 50, y: 85 });
+  const [isDraggingVideo, setIsDraggingVideo] = useState(false);
+  const [localVideoPos, setLocalVideoPos] = useState({ x: 50, y: 85 });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const videoRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
   const containerRef = useRef<HTMLDivElement>(null);
@@ -231,6 +235,17 @@ export const RankingPreview = ({
   useEffect(() => {
     setLocalTitlePos(titlePosition);
   }, [titlePosition]);
+
+  const currentVideo = currentVideoIndex >= 0 ? videosWithSrc[currentVideoIndex] : undefined;
+  const videoStripDraggable = !!(currentVideo as VideoSource | undefined)?.enableVideoDrag;
+  const defaultVideoPos = { x: 50, y: 85 };
+
+  // Sync localVideoPos with current video's videoDragPosition when it changes
+  useEffect(() => {
+    const v = currentVideo as VideoSource | undefined;
+    if (v?.videoDragPosition) setLocalVideoPos(v.videoDragPosition);
+    else if (videoStripDraggable) setLocalVideoPos(defaultVideoPos);
+  }, [currentVideoIndex, config.videos, videoStripDraggable]);
 
   // Handle background music playback
   useEffect(() => {
@@ -506,6 +521,77 @@ export const RankingPreview = ({
     };
   }, [isDraggingTitle, localTitlePos, onTitlePositionChange, calcTitlePos]);
 
+  // ── Video strip drag handlers (when enableVideoDrag is on for current video) ──
+  const handleVideoStripDragStart = useCallback((e: React.MouseEvent) => {
+    if (!videoStripDraggable || !currentVideo) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingVideo(true);
+  }, [videoStripDraggable, currentVideo]);
+
+  const handleVideoStripTouchStart = useCallback((e: React.TouchEvent) => {
+    if (!videoStripDraggable || !currentVideo) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingVideo(true);
+  }, [videoStripDraggable, currentVideo]);
+
+  const handleVideoStripDrag = useCallback((e: React.MouseEvent) => {
+    if (!isDraggingVideo) return;
+    const pos = calcTitlePos(e.clientX, e.clientY);
+    if (pos) setLocalVideoPos(pos);
+  }, [isDraggingVideo, calcTitlePos]);
+
+  const handleVideoStripDragEnd = useCallback(() => {
+    if (isDraggingVideo && currentVideo && onVideoPositionChange) {
+      setIsDraggingVideo(false);
+      onVideoPositionChange(currentVideo.id, localVideoPos.x, localVideoPos.y);
+    } else if (isDraggingVideo) {
+      setIsDraggingVideo(false);
+    }
+  }, [isDraggingVideo, currentVideo, localVideoPos, onVideoPositionChange]);
+
+  useEffect(() => {
+    if (!isDraggingVideo) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      e.preventDefault();
+      const pos = calcTitlePos(e.clientX, e.clientY);
+      if (pos) setLocalVideoPos(pos);
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      const touch = e.touches[0];
+      if (!touch) return;
+      const pos = calcTitlePos(touch.clientX, touch.clientY);
+      if (pos) setLocalVideoPos(pos);
+    };
+    const handleEnd = () => {
+      if (currentVideo && onVideoPositionChange) {
+        onVideoPositionChange(currentVideo.id, localVideoPos.x, localVideoPos.y);
+      }
+      setIsDraggingVideo(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove, { passive: false });
+    window.addEventListener('mouseup', handleEnd);
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('touchend', handleEnd);
+    window.addEventListener('touchcancel', handleEnd);
+    document.body.style.overflow = 'hidden';
+    document.body.style.touchAction = 'none';
+
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleEnd);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleEnd);
+      window.removeEventListener('touchcancel', handleEnd);
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
+    };
+  }, [isDraggingVideo, localVideoPos, currentVideo, onVideoPositionChange, calcTitlePos]);
+
   // ── Subtitle drag handlers ──
   const handleSubtitleDragStart = useCallback((e: React.MouseEvent) => {
     if (!config.subtitleSettings?.enableDrag) return;
@@ -699,8 +785,30 @@ export const RankingPreview = ({
             </div>
           )}
           <div 
-            className="absolute bottom-0 left-0 right-0 bg-zinc-900/80 overflow-hidden z-0"
-            style={{ height: `${config.videoHeight}%` }}
+            className={`bg-zinc-900/80 overflow-hidden z-0 ${videoStripDraggable ? 'cursor-move' : ''} ${isDraggingVideo ? 'select-none' : ''}`}
+            style={
+              videoStripDraggable
+                ? {
+                    position: 'absolute',
+                    left: `${localVideoPos.x}%`,
+                    top: `${localVideoPos.y}%`,
+                    transform: 'translate(-50%, -50%)',
+                    width: '100%',
+                    height: `${config.videoHeight}%`,
+                  }
+                : {
+                    position: 'absolute',
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    height: `${config.videoHeight}%`,
+                  }
+            }
+            onMouseDown={handleVideoStripDragStart}
+            onTouchStart={handleVideoStripTouchStart}
+            onMouseMove={handleVideoStripDrag}
+            onMouseUp={handleVideoStripDragEnd}
+            onMouseLeave={handleVideoStripDragEnd}
           >
               {videosWithSrc.map((video: VideoSource, index: number) => {
                 const src = getVideoSrc(video);
@@ -861,7 +969,15 @@ export const RankingPreview = ({
                 const layerZ = isCurrentVid ? 35 : zIndex;
 
                 return (
-                  <div key={video.id} className="absolute inset-0" style={{ zIndex: layerZ, opacity: opacity > 0 ? 1 : 0 }}>
+                  <div
+                    key={video.id}
+                    className="absolute inset-0"
+                    style={{
+                      zIndex: layerZ,
+                      opacity: opacity > 0 ? 1 : 0,
+                      pointerEvents: videoStripDraggable ? 'none' : 'auto',
+                    }}
+                  >
                     {/* Video element */}
                     <video
                       ref={(el) => {
@@ -908,8 +1024,9 @@ export const RankingPreview = ({
                   </div>
                 );
               })}
+          </div>
 
-              {/* Per-video overlays: single layer for current video (VIDEO NUMBER X APPEARANCE + VIDEO TITLE + TEXT ANIMATIONS) */}
+          {/* Per-video overlays: single layer for current video (VIDEO NUMBER X APPEARANCE + VIDEO TITLE + TEXT ANIMATIONS) */}
               {currentVideoIndex >= 0 && videosWithSrc[currentVideoIndex] && (() => {
                 const currentVideo = videosWithSrc[currentVideoIndex] as VideoSource;
                 const numApp = currentVideo.numberAppearance || { font: 'Archivo Black', bold: true, color: '#eb1d23', strokeWidth: 7, strokeColor: '#000000' };
@@ -940,8 +1057,11 @@ export const RankingPreview = ({
 
                 return (
                   <div className="absolute inset-0 pointer-events-none z-50" key={`overlay-${currentVideo.id}`}>
-                    {/* Number badge */}
-                    <div className="absolute top-2 left-2" style={animStyle}>
+                    {/* Number + Title in one row: number on the left, title to the right with gap */}
+                    <div
+                      className="absolute top-2 left-2 right-2 flex items-center gap-4"
+                      style={animStyle}
+                    >
                       <span
                         style={{
                           fontFamily: numApp.font,
@@ -952,22 +1072,14 @@ export const RankingPreview = ({
                           paintOrder: numApp.strokeWidth > 0 ? 'stroke fill' : undefined,
                           lineHeight: 1,
                           textShadow: '0 2px 6px rgba(0,0,0,0.5)',
+                          flexShrink: 0,
                         }}
                       >
                         {videoSlotNumber}.
                       </span>
-                    </div>
-                    {/* Title overlay */}
-                    {tov?.text && (
-                      <div
-                        className="absolute w-full px-3"
-                        style={{
-                          ...(tov.position === 'top' ? { top: '8%' } : tov.position === 'center' ? { top: '50%', transform: 'translateY(-50%)' } : { bottom: '8%' }),
-                          textAlign: 'center',
-                          ...animStyle,
-                        }}
-                      >
+                      {tov?.text && (
                         <span
+                          className="min-w-0"
                           style={{
                             fontFamily: tov.fontFamily || 'Arial',
                             fontWeight: tov.bold ? 'bold' : 'normal',
@@ -982,8 +1094,8 @@ export const RankingPreview = ({
                         >
                           {tov.text}
                         </span>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 );
               })()}
@@ -1044,9 +1156,9 @@ export const RankingPreview = ({
               />
             )}
             
-            {/* Fullscreen Controls Overlay */}
+            {/* Video controller: same for all videos, separate from drag-and-drop; always on top */}
             {isFullscreen && (
-              <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 via-black/60 to-transparent p-4 z-50">
+              <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 via-black/60 to-transparent p-4 z-[100]">
                 <div className="flex items-center justify-center gap-4">
                   <button
                     onClick={onPlayPause}
@@ -1090,9 +1202,9 @@ export const RankingPreview = ({
               </div>
             )}
 
-            {/* ── Mobile: overlay controls at bottom of video ── */}
+            {/* ── Mobile: overlay controls at bottom of video (always above video/overlay) ── */}
             {isMobile && !isFullscreen && (
-              <div className="absolute bottom-0 left-0 right-0 z-20 bg-black/50 backdrop-blur-sm">
+              <div className="absolute bottom-0 left-0 right-0 z-[100] bg-black/50 backdrop-blur-sm">
                 <div className="flex items-center gap-3 px-3 py-2">
                   <button type="button" onClick={onPlayPause} className="text-white active:text-blue-400 transition-colors">
                     {isPlaying ? <Pause size={18} /> : <Play size={18} />}
@@ -1117,7 +1229,6 @@ export const RankingPreview = ({
                 </div>
               </div>
             )}
-          </div>
         </div>
         )}
       </div>
