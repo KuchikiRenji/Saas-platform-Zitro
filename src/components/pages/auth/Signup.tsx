@@ -172,13 +172,13 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
             aria-label={t('auth.createAccount')}
           >
             <>
-            <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5" noValidate>
+            <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4 md:space-y-5" noValidate>
               {errors.general && (
                 <div role="alert" className="p-3 rounded-xl bg-[var(--color-brand-error)]/10 border border-[var(--color-brand-error)]/20">
                   <p className="text-sm text-[var(--color-brand-error)]">{errors.general}</p>
                 </div>
               )}
-              <fieldset className="space-y-4 sm:space-y-5">
+              <fieldset className="space-y-3 sm:space-y-4 md:space-y-5">
                 <legend className="sr-only">{t('auth.accountDetails')}</legend>
 
                 <div>
@@ -300,7 +300,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
                 </div>
               </fieldset>
 
-              <div>
+              <div className="!mt-2 !mb-0 sm:!mt-0 sm:!mb-0">
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input
                     type="checkbox"
@@ -334,7 +334,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
               <button
                 type="submit"
                 disabled={isLoading || !agreedToTerms}
-                className="w-full py-3 bg-[var(--color-brand-primary)] text-[var(--color-text-primary)] rounded-xl font-bold hover:brightness-110 hover:shadow-[0_12px_30px_rgba(var(--color-brand-primary-rgb),0.25)] transition-all disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
+                className="w-full !mt-2 sm:!mt-0 py-2.5 sm:py-3 bg-[var(--color-brand-primary)] text-[var(--color-text-primary)] rounded-xl font-bold hover:brightness-110 hover:shadow-[0_12px_30px_rgba(var(--color-brand-primary-rgb),0.25)] transition-all disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
                 aria-busy={isLoading}
                 aria-disabled={isLoading || !agreedToTerms}
               >
