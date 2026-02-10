@@ -871,19 +871,12 @@ export const VideoItem = ({
           {/* ── Video Drag ───────────────────────────────────── */}
           <div className="flex items-center justify-between">
             <label className="text-sm font-semibold text-white">Video Drag</label>
-            <button
-              type="button"
+            <div
               onClick={() => onUpdate(video.id, { enableVideoDrag: !(video.enableVideoDrag ?? false) })}
-              className={`w-12 h-6 rounded-full transition-colors relative ${
-                (video.enableVideoDrag ?? false) ? 'bg-blue-600' : 'bg-zinc-700'
-              }`}
+              className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer ${(video.enableVideoDrag ?? false) ? 'bg-blue-600' : 'bg-zinc-700'}`}
             >
-              <div
-                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-                  (video.enableVideoDrag ?? false) ? 'translate-x-7' : 'translate-x-1'
-                }`}
-              />
-            </button>
+              <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${(video.enableVideoDrag ?? false) ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
+            </div>
           </div>
 
           {/* ── Add Voiceover button ─────────────────────────── */}

@@ -1141,9 +1141,9 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
               />
             </div>
 
-            {/* Right: video preview (desktop) or below (mobile) */}
+            {/* Right: video preview (desktop) or below (mobile) — height 75vh; mobile: width = viewport minus margin; non-mobile: max 425px */}
             <section
-              className="mt-4 lg:mt-0 lg:sticky lg:top-4 lg:w-[360px] lg:flex-shrink-0 scroll-mt-4"
+              className="mt-4 lg:mt-0 lg:sticky lg:top-4 lg:max-w-[425px] lg:flex-shrink-0 scroll-mt-4 w-full"
               aria-label={t('videoRanking.preview')}
               id="ranking-preview-section"
             >
@@ -1151,12 +1151,12 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
                 {t('videoRanking.preview')}
               </h3>
               <div
-                className={
-                  isMobile
-                    ? 'w-[275px] mx-auto rounded-xl overflow-hidden border border-white/10 bg-surface-darkest flex flex-col'
-                    : 'h-[480px] w-full max-w-[360px] mx-auto lg:mx-0 rounded-xl overflow-hidden border border-white/10 bg-surface-darkest flex flex-col'
-                }
-                style={isMobile ? { height: 488.88 } : undefined}
+                className="rounded-xl overflow-hidden border border-white/10 bg-surface-darkest flex flex-col mx-auto"
+                style={{
+                  height: '75vh',
+                  width: isMobile ? 'calc(100vw - 32px)' : '100%',
+                  maxWidth: isMobile ? undefined : 425,
+                }}
               >
                 <RankingPreview
                   config={config}

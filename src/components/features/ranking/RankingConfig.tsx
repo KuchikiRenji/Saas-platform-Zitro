@@ -80,43 +80,39 @@ export const RankingConfigPanel = ({
       </div>
       <div className="flex items-center justify-between">
         <label className="text-sm font-semibold text-white">{t('videoRanking.config.enableTitleDrag')}</label>
-        <button
+        <div
           onClick={() => onConfigChange({ enableTitleDrag: !config.enableTitleDrag })}
-          className={`w-12 h-6 rounded-full transition-colors relative ${
-            config.enableTitleDrag ? 'bg-blue-600' : 'bg-zinc-700'
-          }`}
+          className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer ${config.enableTitleDrag ? 'bg-blue-600' : 'bg-zinc-700'}`}
         >
-          <div
-            className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-              config.enableTitleDrag ? 'translate-x-7' : 'translate-x-1'
-            }`}
-          />
-        </button>
+          <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${config.enableTitleDrag ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
+        </div>
       </div>
       <div className="space-y-2">
         <label className="block text-sm font-semibold text-white">{t('videoRanking.config.titleStroke')}</label>
-        <div className="flex items-center gap-3">
-          <input
-            type="range"
-            min="0"
-            max="10"
-            value={config.titleStroke}
-            onChange={(e) => onConfigChange({ titleStroke: Number(e.target.value) })}
-            className="flex-1 h-1 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-          />
-          <span className="text-xs text-white bg-zinc-800 px-2 py-1 rounded min-w-[40px] text-center">
-            {config.titleStroke}px
-          </span>
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-2 min-[426px]:flex-row min-[426px]:items-center min-[426px]:gap-3">
+          {/* Row 1 on narrow: stroke width slider + px label */}
+          <div className="flex items-center gap-2 min-[426px]:flex-1">
+            <input
+              type="range"
+              min="0"
+              max="10"
+              value={config.titleStroke}
+              onChange={(e) => onConfigChange({ titleStroke: Number(e.target.value) })}
+              className="flex-1 min-w-0 h-1 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
+            />
+            <span className="text-xs text-white bg-zinc-800 px-2 py-1 rounded min-w-[40px] text-center flex-shrink-0">
+              {config.titleStroke}px
+            </span>
+          </div>
+          {/* Row 2 on narrow: stroke color swatch + hex — same width as thickness row, light gray border */}
+          <div className="w-full min-[426px]:min-w-0 flex items-center gap-2 border border-zinc-400/60 rounded-lg px-2 py-2 bg-zinc-900/40">
             <input
               type="color"
               value={config.titleStrokeColor}
               onChange={(e) => onConfigChange({ titleStrokeColor: e.target.value })}
-              className="w-8 h-8 bg-transparent border border-white/10 rounded cursor-pointer"
+              className="w-8 h-8 bg-transparent border border-white/10 rounded cursor-pointer flex-shrink-0"
             />
-            <span className="text-xs text-white bg-zinc-800 px-2 py-1 rounded font-mono">
-              {config.titleStrokeColor}
-            </span>
+            {config.titleStrokeColor}
           </div>
         </div>
       </div>
@@ -134,36 +130,25 @@ export const RankingConfigPanel = ({
       </div>
       <div className="space-y-2">
         <label className="block text-sm font-semibold text-white">{t('videoRanking.config.background')}</label>
-        <div className="flex items-center gap-3">
+        <div className="w-full flex items-center gap-2 border border-zinc-400/60 rounded-lg px-2 py-2 bg-zinc-900/40">
           <input
             type="color"
             value={config.background}
             onChange={(e) => onConfigChange({ background: e.target.value })}
-            className="w-8 h-8 bg-transparent border border-white/10 rounded cursor-pointer"
+            className="w-8 h-8 bg-transparent border border-white/10 rounded cursor-pointer flex-shrink-0"
           />
-          <input
-            type="text"
-            value={config.background}
-            onChange={(e) => onConfigChange({ background: e.target.value })}
-            className="flex-1 px-3 py-2 bg-zinc-900 border border-white/5 rounded-lg text-white font-mono text-sm focus:outline-none focus:border-blue-500"
-          />
+          {config.background}
         </div>
       </div>
-      {/* ── CAPTIONS: under Background, above Videos ── */}
+      {/* ── CAPTIONS: thin long toggle (on/off) ── */}
       <div className="flex items-center justify-between">
         <label className="text-sm font-semibold text-white">{t('videoRanking.config.captions')}</label>
-        <button
+        <div
           onClick={() => onConfigChange({ captionsEnabled: !config.captionsEnabled })}
-          className={`w-12 h-6 rounded-full transition-colors relative ${
-            config.captionsEnabled ? 'bg-blue-600' : 'bg-zinc-700'
-          }`}
+          className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer ${config.captionsEnabled ? 'bg-blue-600' : 'bg-zinc-700'}`}
         >
-          <div
-            className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-              config.captionsEnabled ? 'translate-x-7' : 'translate-x-1'
-            }`}
-          />
-        </button>
+          <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${config.captionsEnabled ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
+        </div>
       </div>
 
       {/* ── Subtitle Template + Settings (when captions enabled) ── */}
@@ -236,12 +221,12 @@ export const RankingConfigPanel = ({
               {/* Enable Subtitle Drag */}
               <div className="flex items-center justify-between">
                 <label className="text-sm text-zinc-400">Enable Subtitle Drag</label>
-                <button
+                <div
                   onClick={() => updateSub({ enableDrag: !sub.enableDrag })}
-                  className={`w-12 h-6 rounded-full transition-colors relative ${sub.enableDrag ? 'bg-blue-600' : 'bg-zinc-700'}`}
+                  className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer ${sub.enableDrag ? 'bg-blue-600' : 'bg-zinc-700'}`}
                 >
-                  <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-transform ${sub.enableDrag ? 'translate-x-7' : 'translate-x-1'}`} />
-                </button>
+                  <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${sub.enableDrag ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
+                </div>
               </div>
 
               {/* Subtitle Position */}
