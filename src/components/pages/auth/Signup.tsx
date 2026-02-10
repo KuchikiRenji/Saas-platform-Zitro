@@ -132,30 +132,30 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
   };
 
   return (
-    <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-text-primary)] flex items-center justify-center px-6 py-12 relative overflow-hidden">
+    <div className="min-h-dvh min-h-screen bg-[var(--color-background)] text-[var(--color-text-primary)] flex items-center justify-center px-4 py-2 sm:px-6 sm:py-6 md:py-12 relative overflow-y-auto overflow-x-hidden">
       <AuthBackground />
 
       <button
         onClick={onBack}
-        className="fixed top-6 left-6 z-50 p-3 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border-default)] hover:bg-[var(--color-surface-highlight)] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
+        className="fixed top-3 left-3 sm:top-6 sm:left-6 z-50 p-2 sm:p-3 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border-default)] hover:bg-[var(--color-surface-highlight)] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
         type="button"
         aria-label={t('common.back')}
       >
         <ArrowLeft className="w-5 h-5" aria-hidden="true" />
       </button>
 
-      <main className="relative z-10 w-full max-w-md">
-        <header className="text-center mb-8">
+      <main className="relative z-10 w-full max-w-md flex-shrink-0 py-2 sm:py-0">
+        <header className="text-center mb-3 sm:mb-5 md:mb-8">
           <img
             src="/678.svg"
             alt={t('landing.logoAlt')}
-            className="mx-auto w-20 h-20 rounded-2xl mb-4"
+            className="mx-auto w-14 h-14 sm:w-20 sm:h-20 rounded-2xl mb-2 sm:mb-4"
             width={80}
             height={80}
             decoding="async"
           />
-          <h1 className="text-4xl font-black mb-2 tracking-tight">{t('auth.createAccount')}</h1>
-          <p className="text-[var(--color-text-secondary)]">{t('auth.startJourney')}</p>
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-black mb-1 sm:mb-2 tracking-tight">{t('auth.createAccount')}</h1>
+          <p className="text-sm text-[var(--color-text-secondary)]">{t('auth.startJourney')}</p>
         </header>
 
         {signupSuccess ? (
@@ -167,22 +167,22 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
           />
         ) : (
           <section
-            className="bg-[var(--color-surface)] border border-[var(--color-border-default)] rounded-2xl p-8 md:backdrop-blur-xl"
+            className="bg-[var(--color-surface)] border border-[var(--color-border-default)] rounded-2xl p-4 sm:p-6 md:p-8 md:backdrop-blur-xl"
             role="main"
             aria-label={t('auth.createAccount')}
           >
             <>
-            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+            <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5" noValidate>
               {errors.general && (
                 <div role="alert" className="p-3 rounded-xl bg-[var(--color-brand-error)]/10 border border-[var(--color-brand-error)]/20">
                   <p className="text-sm text-[var(--color-brand-error)]">{errors.general}</p>
                 </div>
               )}
-              <fieldset className="space-y-5">
+              <fieldset className="space-y-4 sm:space-y-5">
                 <legend className="sr-only">{t('auth.accountDetails')}</legend>
 
                 <div>
-                  <label htmlFor="name" className="block text-sm font-medium mb-2 text-[var(--color-text-primary)]">
+                  <label htmlFor="name" className="block text-sm font-medium mb-1.5 sm:mb-2 text-[var(--color-text-primary)]">
                     {t('auth.fullName')}
                   </label>
                   <div className="relative">
@@ -192,7 +192,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
                       type="text"
                       value={name}
                       onChange={(e) => handleNameChange(e.target.value)}
-                      className="w-full pl-12 pr-4 py-3 bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-xl text-[var(--color-text-primary)] placeholder:text-[color-mix(in-srgb,var(--color-text-primary),40%_transparent)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors"
+                      className="w-full pl-12 pr-4 py-2.5 sm:py-3 bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-xl text-[var(--color-text-primary)] placeholder:text-[color-mix(in-srgb,var(--color-text-primary),40%_transparent)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors"
                       aria-invalid={Boolean(errors.name)}
                       aria-describedby={errors.name ? 'signup-name-error' : undefined}
                       aria-required="true"
@@ -208,7 +208,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
                 </div>
 
                 <div>
-                  <label htmlFor="email" className="block text-sm font-medium mb-2 text-[var(--color-text-primary)]">
+                  <label htmlFor="email" className="block text-sm font-medium mb-1.5 sm:mb-2 text-[var(--color-text-primary)]">
                     {t('auth.email')}
                   </label>
                   <div className="relative">
@@ -218,7 +218,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
                       type="email"
                       value={email}
                       onChange={(e) => handleEmailChange(e.target.value)}
-                      className="w-full pl-12 pr-4 py-3 bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-xl text-[var(--color-text-primary)] placeholder:text-[color-mix(in-srgb,var(--color-text-primary),40%_transparent)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors"
+                      className="w-full pl-12 pr-4 py-2.5 sm:py-3 bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-xl text-[var(--color-text-primary)] placeholder:text-[color-mix(in-srgb,var(--color-text-primary),40%_transparent)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors"
                       aria-invalid={Boolean(errors.email)}
                       aria-describedby={errors.email ? 'signup-email-error' : undefined}
                       aria-required="true"
@@ -234,7 +234,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
                 </div>
 
                 <div>
-                  <label htmlFor="password" className="block text-sm font-medium mb-2 text-[var(--color-text-primary)]">
+                  <label htmlFor="password" className="block text-sm font-medium mb-1.5 sm:mb-2 text-[var(--color-text-primary)]">
                     {t('auth.password')}
                   </label>
                   <div className="relative">
@@ -244,7 +244,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => handlePasswordChange(e.target.value)}
-                      className="w-full pl-12 pr-12 py-3 bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-xl text-[var(--color-text-primary)] placeholder:text-[color-mix(in-srgb,var(--color-text-primary),40%_transparent)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors"
+                      className="w-full pl-12 pr-12 py-2.5 sm:py-3 bg-[var(--color-surface-dark)] border border-[var(--color-border-default)] rounded-xl text-[var(--color-text-primary)] placeholder:text-[color-mix(in-srgb,var(--color-text-primary),40%_transparent)] focus:border-[var(--color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)] transition-colors"
                       aria-invalid={Boolean(errors.password)}
                       aria-describedby={errors.password ? 'signup-password-error' : undefined}
                       aria-required="true"
@@ -267,7 +267,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
                     </p>
                   )}
                   {password && (
-                    <div className="mt-3 space-y-2" role="list" aria-label={t('auth.passwordRequirements')}>
+                    <div className="mt-2 sm:mt-3 space-y-1.5 sm:space-y-2" role="list" aria-label={t('auth.passwordRequirements')}>
                       {PASSWORD_REQUIREMENTS.map((req) => {
                         const isValid = req.test(password);
                         return (
@@ -342,7 +342,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
               </button>
             </form>
 
-            <footer className="mt-6 pt-6 border-t border-[color-mix(in-srgb,var(--color-text-primary),10%_transparent)] text-center">
+            <footer className="mt-4 pt-4 sm:mt-6 sm:pt-6 border-t border-[color-mix(in-srgb,var(--color-text-primary),10%_transparent)] text-center">
               <p className="text-sm text-[var(--color-text-secondary)]">
                 {t('auth.haveAccount')}{' '}
                 <button

@@ -169,38 +169,38 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
   const isEmailNotConfirmed = errors.general?.includes('not confirmed') || errors.general?.includes('Email not confirmed');
 
   return (
-    <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-text-primary)] flex items-center justify-center px-6 py-12 relative overflow-hidden">
+    <div className="min-h-dvh min-h-screen bg-[var(--color-background)] text-[var(--color-text-primary)] flex items-center justify-center px-4 py-2 sm:px-6 sm:py-6 md:py-12 relative overflow-y-auto overflow-x-hidden">
       <AuthBackground />
 
       <button
         onClick={onBack}
-        className="fixed top-6 left-6 z-50 p-3 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border-default)] hover:bg-[var(--color-surface-highlight)] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
+        className="fixed top-3 left-3 sm:top-6 sm:left-6 z-50 p-2 sm:p-3 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border-default)] hover:bg-[var(--color-surface-highlight)] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
         type="button"
         aria-label={t('common.back')}
       >
         <ArrowLeft className="w-5 h-5" aria-hidden="true" />
       </button>
 
-      <main className="relative z-10 w-full max-w-md">
-        <header className="text-center mb-8">
+        <main className="relative z-10 w-full max-w-md flex-shrink-0 py-2 sm:py-0">
+        <header className="text-center mb-3 sm:mb-5 md:mb-8">
           <img
             src="/678.svg"
             alt={t('landing.logoAlt')}
-            className="mx-auto w-20 h-20 rounded-2xl mb-4"
+            className="mx-auto w-14 h-14 sm:w-20 sm:h-20 rounded-2xl mb-2 sm:mb-4"
             width={80}
             height={80}
             decoding="async"
           />
-          <h1 className="text-4xl font-black mb-2 tracking-tight">{t('auth.welcomeBack')}</h1>
-          <p className="text-[var(--color-text-secondary)]">{t('auth.loginToContinue')}</p>
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-black mb-1 sm:mb-2 tracking-tight">{t('auth.welcomeBack')}</h1>
+          <p className="text-sm text-[var(--color-text-secondary)]">{t('auth.loginToContinue')}</p>
         </header>
 
         <section
-          className="bg-[var(--color-surface)] border border-[var(--color-border-default)] rounded-2xl p-8 md:backdrop-blur-xl"
+          className="bg-[var(--color-surface)] border border-[var(--color-border-default)] rounded-2xl p-4 sm:p-6 md:p-8 md:backdrop-blur-xl"
           role="main"
           aria-label={t('auth.loginToAccount')}
         >
-          <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6" noValidate>
             {errors.general && (
               <div role="alert" className="p-3 rounded-xl bg-[var(--color-brand-error)]/10 border border-[var(--color-brand-error)]/20">
                 <p className="text-sm text-[var(--color-brand-error)]">{errors.general}</p>
@@ -223,11 +223,11 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
                 <p className="text-sm text-green-500">Confirmation email sent! Please check your inbox.</p>
               </div>
             )}
-            <fieldset className="space-y-6">
+            <fieldset className="space-y-4 sm:space-y-6">
               <legend className="sr-only">{t('auth.accountCredentials')}</legend>
 
               <div>
-                <label htmlFor="email" className="block text-sm font-medium mb-2 text-[var(--color-text-primary)]">
+                <label htmlFor="email" className="block text-sm font-medium mb-1.5 sm:mb-2 text-[var(--color-text-primary)]">
                   {t('auth.email')}
                 </label>
                 <div className="relative">
@@ -253,7 +253,7 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
               </div>
 
               <div>
-                <label htmlFor="password" className="block text-sm font-medium mb-2 text-[var(--color-text-primary)]">
+                <label htmlFor="password" className="block text-sm font-medium mb-1.5 sm:mb-2 text-[var(--color-text-primary)]">
                   {t('auth.password')}
                 </label>
                 <div className="relative">
@@ -314,7 +314,7 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 bg-[var(--color-brand-primary)] text-[var(--color-text-primary)] rounded-xl font-bold hover:brightness-110 hover:shadow-[0_12px_30px_rgba(var(--color-brand-primary-rgb),0.25)] transition-all disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
+              className="w-full py-2.5 sm:py-3 bg-[var(--color-brand-primary)] text-[var(--color-text-primary)] rounded-xl font-bold hover:brightness-110 hover:shadow-[0_12px_30px_rgba(var(--color-brand-primary-rgb),0.25)] transition-all disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
               aria-busy={isLoading}
               aria-disabled={isLoading}
             >
@@ -322,7 +322,7 @@ export const Login = ({ onBack, onSuccess, onNavigateToSignup, onNavigateToForgo
             </button>
           </form>
 
-          <footer className="mt-6 pt-6 border-t border-[color-mix(in-srgb,var(--color-text-primary),10%_transparent)] text-center space-y-3">
+          <footer className="mt-4 pt-4 sm:mt-6 sm:pt-6 border-t border-[color-mix(in-srgb,var(--color-text-primary),10%_transparent)] text-center space-y-2 sm:space-y-3">
             <p className="text-sm text-[var(--color-text-secondary)]">
               {t('auth.noAccount')}{' '}
               <button
