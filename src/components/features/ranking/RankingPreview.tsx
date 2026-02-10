@@ -754,7 +754,8 @@ export const RankingPreview = ({
           onMouseUp={handleTitleDragEnd}
           onMouseLeave={handleTitleDragEnd}
         >
-          {config.title && (
+          {/* Draggable title: only when no per-video overlay (no videos) so we don't duplicate; when videos exist, title is shown inside the overlay above the ranking */}
+          {config.title && !(currentVideoIndex >= 0 && videosWithSrc.length > 0) && (
             <div
               className={`absolute px-2 z-10 ${config.enableTitleDrag ? 'cursor-move' : ''} ${isDraggingTitle ? 'select-none' : ''}`}
               style={{
@@ -1026,75 +1027,103 @@ export const RankingPreview = ({
               })}
           </div>
 
-          {/* Per-video overlays: single layer for current video (VIDEO NUMBER X APPEARANCE + VIDEO TITLE + TEXT ANIMATIONS) */}
-              {currentVideoIndex >= 0 && videosWithSrc[currentVideoIndex] && (() => {
-                const currentVideo = videosWithSrc[currentVideoIndex] as VideoSource;
-                const numApp = currentVideo.numberAppearance || { font: 'Archivo Black', bold: true, color: '#eb1d23', strokeWidth: 7, strokeColor: '#000000' };
-                const tov = currentVideo.titleOverlay;
-                const textAnimType = currentVideo.textAnimation || 'none';
-                const textAnimDuration = currentVideo.textAnimationDuration ?? 1.0;
-                const textAnimDelay = currentVideo.textAnimationDelay ?? 0.0;
-                const animStyle: React.CSSProperties = textAnimType !== 'none' ? {
-                  animationDuration: `${textAnimDuration}s`,
-                  animationDelay: `${textAnimDelay}s`,
-                  animationFillMode: 'both',
-                  animationTimingFunction: 'ease-out',
-                  animationName: (() => {
-                    const nameMap: Record<string, string> = {
-                      'fade': 'fadeIn', 'fade-out': 'fadeOut', 'fade-in-right': 'fadeInRight',
-                      'fade-in-left': 'fadeInLeft', 'fade-in-up': 'fadeInUp', 'fade-in-down': 'fadeInDown',
-                      'slide-up': 'slideUp', 'slide-down': 'slideDown', 'slide-left': 'slideInLeft',
-                      'slide-right': 'slideInRight', 'zoom-in': 'zoomIn', 'zoom-out': 'zoomOut',
-                      'bounce': 'bounce', 'pop': 'pop', 'typewriter': 'fadeIn',
-                    };
-                    return nameMap[textAnimType] || 'fadeIn';
-                  })(),
-                } : {};
-                const videoSlotNumber = (() => {
-                  const i = config.videos.findIndex((v: VideoSource) => v.id === currentVideo.id);
-                  return i >= 0 ? i + 1 : currentVideoIndex + 1;
-                })();
-
+          {/* Ranking overlay: all numbers always visible (top to bottom); title only when that video is playing */}
+              {videosWithSrc.length > 0 && (() => {
+                const defaultNumApp = { font: 'Archivo Black', bold: true, color: '#eb1d23', strokeWidth: 7, strokeColor: '#000000' };
+                const numApp = (videosWithSrc[0] as VideoSource).numberAppearance || defaultNumApp;
                 return (
-                  <div className="absolute inset-0 pointer-events-none z-50" key={`overlay-${currentVideo.id}`}>
-                    {/* Number + Title in one row: number on the left, title to the right with gap */}
-                    <div
-                      className="absolute top-2 left-2 right-2 flex items-center gap-4"
-                      style={animStyle}
-                    >
-                      <span
+                  <div
+                    className="absolute top-0 left-0 right-0 pointer-events-none z-50 flex flex-col items-start"
+                    style={{ background: 'transparent', padding: 0 }}
+                  >
+                    {config.title && (
+                      <div
+                        className="pt-3 pl-3 pr-3 pb-1"
                         style={{
-                          fontFamily: numApp.font,
-                          fontWeight: numApp.bold ? 'bold' : 'normal',
-                          fontSize: 28,
-                          color: numApp.color,
-                          WebkitTextStroke: numApp.strokeWidth > 0 ? `${numApp.strokeWidth}px ${numApp.strokeColor}` : undefined,
-                          paintOrder: numApp.strokeWidth > 0 ? 'stroke fill' : undefined,
-                          lineHeight: 1,
-                          textShadow: '0 2px 6px rgba(0,0,0,0.5)',
-                          flexShrink: 0,
+                          background: 'transparent',
+                          fontFamily: textFormat.fontFamily,
+                          fontSize: `${textFormat.fontSize * 0.55}px`,
+                          fontWeight: textFormat.bold ? 'bold' : 'normal',
+                          fontStyle: textFormat.italic ? 'italic' : 'normal',
+                          color: textFormat.color,
+                          textAlign: 'left',
+                          whiteSpace: 'pre-wrap',
+                          lineHeight: 1.3,
+                          WebkitTextStroke: config.titleStroke > 0 ? `${config.titleStroke}px ${config.titleStrokeColor}` : undefined,
+                          paintOrder: config.titleStroke > 0 ? 'stroke fill' : undefined,
+                          textShadow: '0 1px 3px rgba(0,0,0,0.8), 0 2px 6px rgba(0,0,0,0.5)',
                         }}
                       >
-                        {videoSlotNumber}.
-                      </span>
-                      {tov?.text && (
-                        <span
-                          className="min-w-0"
-                          style={{
-                            fontFamily: tov.fontFamily || 'Arial',
-                            fontWeight: tov.bold ? 'bold' : 'normal',
-                            fontSize: `${(tov.fontSize || 18) * 0.5}px`,
-                            color: tov.color,
-                            WebkitTextStroke: tov.strokeWidth && tov.strokeWidth > 0 ? `${tov.strokeWidth}px ${tov.strokeColor || '#000000'}` : undefined,
-                            paintOrder: tov.strokeWidth && tov.strokeWidth > 0 ? 'stroke fill' : undefined,
-                            whiteSpace: 'pre-wrap',
-                            lineHeight: 1.3,
-                            textShadow: '0 2px 4px rgba(0,0,0,0.5)',
-                          }}
-                        >
-                          {tov.text}
-                        </span>
-                      )}
+                        {config.title}
+                      </div>
+                    )}
+                    {/* All ranking numbers from top to bottom; title only for the current video */}
+                    <div className="flex flex-col gap-1 pl-3 pr-3 pt-0.5" style={{ background: 'transparent' }}>
+                      {videosWithSrc.map((video: VideoSource, index: number) => {
+                        const rank = index + 1;
+                        const tov = video.titleOverlay;
+                        const isCurrent = currentVideoIndex === index;
+                        const textAnimType = video.textAnimation || 'none';
+                        const textAnimDuration = video.textAnimationDuration ?? 1.0;
+                        const textAnimDelay = video.textAnimationDelay ?? 0.0;
+                        const animStyle: React.CSSProperties = isCurrent && textAnimType !== 'none' ? {
+                          animationDuration: `${textAnimDuration}s`,
+                          animationDelay: `${textAnimDelay}s`,
+                          animationFillMode: 'both',
+                          animationTimingFunction: 'ease-out',
+                          animationName: (() => {
+                            const nameMap: Record<string, string> = {
+                              'fade': 'fadeIn', 'fade-out': 'fadeOut', 'fade-in-right': 'fadeInRight',
+                              'fade-in-left': 'fadeInLeft', 'fade-in-up': 'fadeInUp', 'fade-in-down': 'fadeInDown',
+                              'slide-up': 'slideUp', 'slide-down': 'slideDown', 'slide-left': 'slideInLeft',
+                              'slide-right': 'slideInRight', 'zoom-in': 'zoomIn', 'zoom-out': 'zoomOut',
+                              'bounce': 'bounce', 'pop': 'pop', 'typewriter': 'fadeIn',
+                            };
+                            return nameMap[textAnimType] || 'fadeIn';
+                          })(),
+                        } : {};
+                        return (
+                          <div
+                            key={video.id}
+                            className="flex items-center gap-2 min-h-[1.5em]"
+                            style={{ background: 'transparent', ...animStyle }}
+                          >
+                            <span
+                              style={{
+                                fontFamily: numApp.font,
+                                fontWeight: numApp.bold ? 'bold' : 'normal',
+                                fontSize: 28,
+                                color: numApp.color,
+                                WebkitTextStroke: numApp.strokeWidth > 0 ? `${numApp.strokeWidth}px ${numApp.strokeColor}` : undefined,
+                                paintOrder: numApp.strokeWidth > 0 ? 'stroke fill' : undefined,
+                                lineHeight: 1,
+                                textShadow: '0 1px 3px rgba(0,0,0,0.8), 0 2px 6px rgba(0,0,0,0.5)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {rank}.
+                            </span>
+                            {isCurrent && tov?.text ? (
+                              <span
+                                className="min-w-0"
+                                style={{
+                                  fontFamily: tov.fontFamily || 'Arial',
+                                  fontWeight: tov.bold ? 'bold' : 'normal',
+                                  fontSize: `${(tov.fontSize || 18) * 0.5}px`,
+                                  color: tov.color,
+                                  WebkitTextStroke: tov.strokeWidth && tov.strokeWidth > 0 ? `${tov.strokeWidth}px ${tov.strokeColor || '#000000'}` : undefined,
+                                  paintOrder: tov.strokeWidth && tov.strokeWidth > 0 ? 'stroke fill' : undefined,
+                                  whiteSpace: 'pre-wrap',
+                                  lineHeight: 1.3,
+                                  textShadow: '0 1px 3px rgba(0,0,0,0.8), 0 2px 4px rgba(0,0,0,0.5)',
+                                }}
+                              >
+                                {tov.text}
+                              </span>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 );

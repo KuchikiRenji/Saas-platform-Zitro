@@ -25,7 +25,7 @@ const INITIAL_CONFIG: RankingConfig = {
   title: '',
   titleStroke: 2,
   titleStrokeColor: '#000000',
-  videoHeight: 80,
+  videoHeight: 100,
   background: '#2b2a2a',
   videos: [
     { id: 'video_1', type: 'link', clipDuration: 5 },
@@ -651,13 +651,13 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
           }
         }
       }
+      const titleY = (titlePosition.y / 100) * canvas.height;
       if (config.title) {
         ctx.save();
         ctx.font = `${textFormat.bold ? 'bold' : 'normal'} ${textFormat.italic ? 'italic' : ''} ${textFormat.fontSize * 2}px ${textFormat.fontFamily}`;
         ctx.textAlign = textFormat.alignment;
         ctx.textBaseline = 'top';
         const titleX = (titlePosition.x / 100) * canvas.width;
-        const titleY = (titlePosition.y / 100) * canvas.height;
         if (config.titleStroke > 0) {
           ctx.strokeStyle = config.titleStrokeColor;
           ctx.lineWidth = config.titleStroke * 2;
@@ -666,6 +666,45 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
         ctx.fillStyle = textFormat.color;
         ctx.fillText(config.title, titleX, titleY);
         ctx.restore();
+      }
+      // Ranking: all numbers always visible (top to bottom); only current video's title shown
+      if (exportVideos.length > 0) {
+        const defaultNumApp = { font: 'Archivo Black', bold: true, color: '#eb1d23', strokeWidth: 7, strokeColor: '#000000' };
+        const numApp = exportVideos[0].numberAppearance || defaultNumApp;
+        const leftX = 0.03 * canvas.width;
+        const rankingStartY = config.title ? titleY + 0.06 * canvas.height : 0.08 * canvas.height;
+        const lineHeight = Math.max(48, 0.05 * canvas.height);
+        const numFontSize = Math.round(56 * (canvas.width / 1080));
+        for (let i = 0; i < exportVideos.length; i++) {
+          const rank = i + 1;
+          const y = rankingStartY + i * lineHeight;
+          ctx.save();
+          ctx.font = `${numApp.bold ? 'bold' : 'normal'} ${numFontSize}px ${numApp.font}, sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = numApp.color;
+          if (numApp.strokeWidth > 0) {
+            ctx.strokeStyle = numApp.strokeColor;
+            ctx.lineWidth = numApp.strokeWidth * 2;
+            ctx.strokeText(`${rank}.`, leftX, y);
+          }
+          ctx.fillText(`${rank}.`, leftX, y);
+          const labelX = leftX + numFontSize * 1.2;
+          if (currentRange && currentRange.videoIndex === i) {
+            const tov = exportVideos[i].titleOverlay;
+            if (tov?.text) {
+              ctx.font = `${tov.bold ? 'bold' : 'normal'} ${Math.round((tov.fontSize || 18) * (canvas.width / 540))}px ${tov.fontFamily || 'Arial'}, sans-serif`;
+              ctx.fillStyle = tov.color;
+              if (tov.strokeWidth && tov.strokeWidth > 0) {
+                ctx.strokeStyle = tov.strokeColor || '#000000';
+                ctx.lineWidth = (tov.strokeWidth || 0) * 2;
+                ctx.strokeText(tov.text, labelX, y);
+              }
+              ctx.fillText(tov.text, labelX, y);
+            }
+          }
+          ctx.restore();
+        }
       }
       if (config.captionsEnabled && loadedVideos.length > 0 && currentRange) {
         ctx.save();
