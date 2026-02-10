@@ -770,7 +770,7 @@ export const RankingPreview = ({
                 top: `${localTitlePos.y}%`,
                 transform: 'translate(-50%, -50%)',
                 fontFamily: textFormat.fontFamily,
-                fontSize: `${config.titleFontSize ?? 32}px`,
+                fontSize: `${textFormat.fontSize ?? 32}px`,
                 fontWeight: textFormat.bold ? 'bold' : 'normal',
                 fontStyle: textFormat.italic ? 'italic' : 'normal',
                 color: textFormat.color,
@@ -1053,7 +1053,7 @@ export const RankingPreview = ({
                         <div
                           style={{
                             fontFamily: textFormat.fontFamily,
-                            fontSize: `${config.titleFontSize ?? 32}px`,
+                            fontSize: `${textFormat.fontSize ?? 32}px`,
                             fontWeight: textFormat.bold ? 'bold' : 'normal',
                             fontStyle: textFormat.italic ? 'italic' : 'normal',
                             color: textFormat.color,

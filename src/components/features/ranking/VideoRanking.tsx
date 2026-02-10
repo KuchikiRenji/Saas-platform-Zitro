@@ -658,7 +658,7 @@ export const VideoRanking = ({ onBack }: VideoRankingProps) => {
       const titleY = (titlePosition.y / 100) * canvas.height;
       if (config.title) {
         ctx.save();
-        const titleFontSizePx = Math.round((config.titleFontSize ?? 32) * (canvas.width / 540));
+        const titleFontSizePx = Math.round((textFormat.fontSize ?? 32) * (canvas.width / 540));
         ctx.font = `${textFormat.bold ? 'bold' : 'normal'} ${textFormat.italic ? 'italic' : ''} ${titleFontSizePx}px ${textFormat.fontFamily}`;
         ctx.textAlign = textFormat.alignment;
         ctx.textBaseline = 'top';
