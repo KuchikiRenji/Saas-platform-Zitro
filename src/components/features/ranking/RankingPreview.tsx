@@ -171,11 +171,10 @@ export const RankingPreview = ({
     return config.videos.filter((v: VideoSource) => v.link || v.file);
   }, [config.videos]);
   
-  // Calculate video time ranges: use trim segment length (trimEnd - trimStart) when set, else clipDuration
+  // Video time ranges: playback order is last number → first (N down to 1), so numbers stay 1..N but play N first
   const videoTimeRanges = useMemo(() => {
-    let accumulatedTime = 0;
     const DEFAULT_CLIP_SECONDS = 5;
-    return videosWithSrc.map((video: VideoSource, index: number) => {
+    const clips = videosWithSrc.map((video: VideoSource, index: number) => {
       const dur = video.duration ?? 30;
       const trimS = video.trimStart ?? 0;
       const trimE = video.trimEnd ?? dur;
@@ -183,10 +182,14 @@ export const RankingPreview = ({
         video.trimEnd != null || video.trimStart != null
           ? Math.max(0.1, (trimE - trimS))
           : (video.clipDuration ?? DEFAULT_CLIP_SECONDS);
+      return { videoIndex: index, clipDuration };
+    });
+    let accumulatedTime = 0;
+    return [...clips].reverse().map(({ videoIndex, clipDuration }) => {
       const range = {
         start: accumulatedTime,
         end: accumulatedTime + clipDuration,
-        videoIndex: index,
+        videoIndex,
         clipDuration,
       };
       accumulatedTime += clipDuration;
@@ -199,18 +202,20 @@ export const RankingPreview = ({
     const currentRange = videoTimeRanges.find(
       (range: { start: number; end: number; videoIndex: number; clipDuration: number }) => currentTime >= range.start && currentTime < range.end
     );
-    return currentRange ? currentRange.videoIndex : -1;
+    if (currentRange) return currentRange.videoIndex;
+    // At or past end of timeline: keep last video (index 0) so frame and list don't reset to "home"
+    const lastRange = videoTimeRanges[videoTimeRanges.length - 1];
+    return lastRange ? lastRange.videoIndex : -1;
   }, [currentTime, videoTimeRanges]);
   
   // Calculate transition state
   const transitionState = useMemo(() => {
     if (videoTimeRanges.length === 0 || config.transitionSettings.type === 'none') {
-      return { inTransition: false, fromIndex: -1, toIndex: -1, progress: 0 };
+      return { inTransition: false, fromIndex: -1, toIndex: -1, fromVideoIndex: -1, toVideoIndex: -1, progress: 0 };
     }
     
     const transitionDuration = config.transitionSettings.duration;
     
-    // Check each video boundary for transition
     for (let i = 0; i < videoTimeRanges.length - 1; i++) {
       const range = videoTimeRanges[i];
       const videoEndTime = range.end;
@@ -218,17 +223,20 @@ export const RankingPreview = ({
       if (isInTransition(currentTime, videoEndTime, transitionDuration)) {
         const rawProgress = getTransitionProgress(currentTime, videoEndTime, transitionDuration);
         const easedProgress = applyEasing(rawProgress, config.transitionSettings.timingFunction);
-        
+        const fromRange = videoTimeRanges[i];
+        const toRange = videoTimeRanges[i + 1];
         return {
           inTransition: true,
           fromIndex: i,
           toIndex: i + 1,
+          fromVideoIndex: fromRange.videoIndex,
+          toVideoIndex: toRange.videoIndex,
           progress: easedProgress,
         };
       }
     }
     
-    return { inTransition: false, fromIndex: -1, toIndex: -1, progress: 0 };
+    return { inTransition: false, fromIndex: -1, toIndex: -1, fromVideoIndex: -1, toVideoIndex: -1, progress: 0 };
   }, [currentTime, videoTimeRanges, config.transitionSettings]);
   
   // Sync localTitlePos with titlePosition prop when it changes externally
@@ -333,8 +341,7 @@ export const RankingPreview = ({
   }, [config.backgroundMusic, currentTime, duration, isPlaying]);
   useEffect(() => {
     if (currentVideoIndex < 0) return;
-    
-    const currentRange = videoTimeRanges[currentVideoIndex];
+    const currentRange = videoTimeRanges.find((r) => r.videoIndex === currentVideoIndex);
     if (!currentRange) return;
     
     videoRefs.current.forEach((video, id) => {
@@ -763,7 +770,7 @@ export const RankingPreview = ({
                 top: `${localTitlePos.y}%`,
                 transform: 'translate(-50%, -50%)',
                 fontFamily: textFormat.fontFamily,
-                fontSize: `${textFormat.fontSize * 0.6}px`,
+                fontSize: `${config.titleFontSize ?? 32}px`,
                 fontWeight: textFormat.bold ? 'bold' : 'normal',
                 fontStyle: textFormat.italic ? 'italic' : 'normal',
                 color: textFormat.color,
@@ -868,10 +875,10 @@ export const RankingPreview = ({
                 let zIndex = index;
                 
                 if (transitionState.inTransition) {
-                  const { fromIndex, toIndex, progress } = transitionState;
+                  const { fromVideoIndex, toVideoIndex, progress } = transitionState;
                   
-                  if (index === fromIndex || index === toIndex) {
-                    const isFrom = index === fromIndex;
+                  if (index === fromVideoIndex || index === toVideoIndex) {
+                    const isFrom = index === fromVideoIndex;
                     
                     switch (config.transitionSettings.type) {
                       case 'fade':
@@ -1029,7 +1036,7 @@ export const RankingPreview = ({
 
           {/* Ranking overlay: all numbers always visible (top to bottom); title only when that video is playing */}
               {videosWithSrc.length > 0 && (() => {
-                const defaultNumApp = { font: 'Archivo Black', bold: true, color: '#eb1d23', strokeWidth: 7, strokeColor: '#000000' };
+                const defaultNumApp = { font: 'Archivo Black', bold: true, color: '#ffffff', strokeWidth: 1, strokeColor: '#000000', fontSize: 28 };
                 const numApp = (videosWithSrc[0] as VideoSource).numberAppearance || defaultNumApp;
                 return (
                   <div
@@ -1038,31 +1045,40 @@ export const RankingPreview = ({
                   >
                     {config.title && (
                       <div
-                        className="pt-3 pl-3 pr-3 pb-1"
+                        className="w-full flex justify-center pt-4 pb-1 px-3"
                         style={{
                           background: 'transparent',
-                          fontFamily: textFormat.fontFamily,
-                          fontSize: `${textFormat.fontSize * 0.55}px`,
-                          fontWeight: textFormat.bold ? 'bold' : 'normal',
-                          fontStyle: textFormat.italic ? 'italic' : 'normal',
-                          color: textFormat.color,
-                          textAlign: 'left',
-                          whiteSpace: 'pre-wrap',
-                          lineHeight: 1.3,
-                          WebkitTextStroke: config.titleStroke > 0 ? `${config.titleStroke}px ${config.titleStrokeColor}` : undefined,
-                          paintOrder: config.titleStroke > 0 ? 'stroke fill' : undefined,
-                          textShadow: '0 1px 3px rgba(0,0,0,0.8), 0 2px 6px rgba(0,0,0,0.5)',
                         }}
                       >
-                        {config.title}
+                        <div
+                          style={{
+                            fontFamily: textFormat.fontFamily,
+                            fontSize: `${config.titleFontSize ?? 32}px`,
+                            fontWeight: textFormat.bold ? 'bold' : 'normal',
+                            fontStyle: textFormat.italic ? 'italic' : 'normal',
+                            color: textFormat.color,
+                            textAlign: 'center',
+                            whiteSpace: 'pre-wrap',
+                            lineHeight: 1.3,
+                            WebkitTextStroke: config.titleStroke > 0 ? `${config.titleStroke}px ${config.titleStrokeColor}` : undefined,
+                            paintOrder: config.titleStroke > 0 ? 'stroke fill' : undefined,
+                            textShadow: '0 1px 3px rgba(0,0,0,0.8), 0 2px 6px rgba(0,0,0,0.5)',
+                          }}
+                        >
+                          {config.title}
+                        </div>
                       </div>
                     )}
-                    {/* All ranking numbers from top to bottom; title only for the current video */}
+                    {/* Numbers 1..N always visible; title shown when that video plays and remains after it finishes */}
                     <div className="flex flex-col gap-1 pl-3 pr-3 pt-0.5" style={{ background: 'transparent' }}>
                       {videosWithSrc.map((video: VideoSource, index: number) => {
                         const rank = index + 1;
                         const tov = video.titleOverlay;
                         const isCurrent = currentVideoIndex === index;
+                        const rangeForVideo = videoTimeRanges.find((r) => r.videoIndex === index);
+                        const hasPlayed = rangeForVideo ? currentTime >= rangeForVideo.end : false;
+                        // Only show title when playing that video or after it has finished (not before first play)
+                        const showTitle = ((isCurrent && isPlaying) || hasPlayed) && tov?.text;
                         const textAnimType = video.textAnimation || 'none';
                         const textAnimDuration = video.textAnimationDuration ?? 1.0;
                         const textAnimDelay = video.textAnimationDelay ?? 0.0;
@@ -1082,6 +1098,7 @@ export const RankingPreview = ({
                             return nameMap[textAnimType] || 'fadeIn';
                           })(),
                         } : {};
+                        const sizePx = (tov?.fontSize ?? (video.numberAppearance as { fontSize?: number } | undefined)?.fontSize ?? 28) * 0.5;
                         return (
                           <div
                             key={video.id}
@@ -1092,7 +1109,7 @@ export const RankingPreview = ({
                               style={{
                                 fontFamily: numApp.font,
                                 fontWeight: numApp.bold ? 'bold' : 'normal',
-                                fontSize: 28,
+                                fontSize: `${sizePx}px`,
                                 color: numApp.color,
                                 WebkitTextStroke: numApp.strokeWidth > 0 ? `${numApp.strokeWidth}px ${numApp.strokeColor}` : undefined,
                                 paintOrder: numApp.strokeWidth > 0 ? 'stroke fill' : undefined,
@@ -1103,22 +1120,22 @@ export const RankingPreview = ({
                             >
                               {rank}.
                             </span>
-                            {isCurrent && tov?.text ? (
+                            {showTitle ? (
                               <span
                                 className="min-w-0"
                                 style={{
-                                  fontFamily: tov.fontFamily || 'Arial',
-                                  fontWeight: tov.bold ? 'bold' : 'normal',
-                                  fontSize: `${(tov.fontSize || 18) * 0.5}px`,
-                                  color: tov.color,
-                                  WebkitTextStroke: tov.strokeWidth && tov.strokeWidth > 0 ? `${tov.strokeWidth}px ${tov.strokeColor || '#000000'}` : undefined,
-                                  paintOrder: tov.strokeWidth && tov.strokeWidth > 0 ? 'stroke fill' : undefined,
+                                  fontFamily: tov!.fontFamily || 'Arial',
+                                  fontWeight: tov!.bold ? 'bold' : 'normal',
+                                  fontSize: `${sizePx}px`,
+                                  color: tov!.color,
+                                  WebkitTextStroke: tov!.strokeWidth && tov!.strokeWidth > 0 ? `${tov!.strokeWidth}px ${tov!.strokeColor || '#000000'}` : undefined,
+                                  paintOrder: tov!.strokeWidth && tov!.strokeWidth > 0 ? 'stroke fill' : undefined,
                                   whiteSpace: 'pre-wrap',
                                   lineHeight: 1.3,
                                   textShadow: '0 1px 3px rgba(0,0,0,0.8), 0 2px 4px rgba(0,0,0,0.5)',
                                 }}
                               >
-                                {tov.text}
+                                {tov!.text}
                               </span>
                             ) : null}
                           </div>

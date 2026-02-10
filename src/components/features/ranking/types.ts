@@ -37,6 +37,8 @@ export interface VideoSource {
     color: string;
     strokeWidth: number;
     strokeColor: string;
+    /** When set, matches VIDEO TITLE font size so number and title display at the same size. */
+    fontSize?: number;
   };
   titleOverlay?: {
     enabled: boolean;
@@ -67,6 +69,8 @@ export interface SoundEffect {
   url: string;
   duration: number;
   volume: number;
+  /** Start time in seconds within the clip (user can drag the block on the ruler to set this). */
+  startTime?: number;
 }
 
 export interface ClipCaption {
@@ -158,6 +162,8 @@ export interface SubtitleSettings {
 
 export interface RankingConfig {
   title: string;
+  /** Main title font size in px (default 32). */
+  titleFontSize?: number;
   titleStroke: number;
   titleStrokeColor: string;
   videoHeight: number;

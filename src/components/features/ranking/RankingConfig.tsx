@@ -117,6 +117,20 @@ export const RankingConfigPanel = ({
         </div>
       </div>
       <div className="space-y-2">
+        <label className="block text-sm font-semibold text-white">Title font size</label>
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            min="12"
+            max="72"
+            value={config.titleFontSize ?? 32}
+            onChange={(e) => onConfigChange({ titleFontSize: Math.min(72, Math.max(12, Number(e.target.value) || 32)) })}
+            className="w-20 h-9 px-3 bg-zinc-800 border border-white/10 rounded-lg text-sm text-white outline-none focus:border-blue-500"
+          />
+          <span className="text-xs text-zinc-400">px</span>
+        </div>
+      </div>
+      <div className="space-y-2">
         <div className="flex items-center justify-between">
           <label className="text-sm font-semibold text-white">{t('videoRanking.config.videoHeight')}</label>
           <span className="text-xs text-gray-500">{t('videoRanking.config.videoHeightHint')}</span>

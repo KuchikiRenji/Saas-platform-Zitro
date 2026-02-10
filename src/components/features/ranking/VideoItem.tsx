@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronUp, ChevronDown, ChevronRight, Trash2, Upload, ArrowRight,
@@ -309,17 +309,20 @@ const VoiceoverModal = ({ open, onClose, onAdd }: VoiceoverModalProps) => {
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-          <h2 className="text-lg font-bold text-white">Generate Voiceover Script</h2>
+          <h2 className="text-lg font-bold text-white">
+            <span className="block">Generate</span>
+            <span className="block">Voiceover</span>
+            <span className="block">Script</span>
+          </h2>
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
-              Logo Video
-              <button
-                type="button"
+              Loop Video
+              <div
                 onClick={() => setLogoVideo(!logoVideo)}
-                className={`w-9 h-5 rounded-full transition-colors relative ${logoVideo ? 'bg-blue-600' : 'bg-zinc-700'}`}
+                className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer ${logoVideo ? 'bg-blue-600' : 'bg-zinc-700'}`}
               >
                 <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${logoVideo ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
-              </button>
+              </div>
             </label>
             <button type="button" onClick={onClose} className="text-zinc-400 hover:text-white transition-colors">
               <X size={20} />
@@ -661,6 +664,18 @@ export const VideoItem = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const rulerElRef = useRef<HTMLDivElement | null>(null);
+  const rulerResizeObserverRef = useRef<ResizeObserver | null>(null);
+  /** Element we already scrolled to end; never reset so we don't re-scroll when ref(null) then ref(el) (e.g. Strict Mode / re-renders). */
+  const rulerScrolledToEndRef = useRef<HTMLDivElement | null>(null);
+  const soundEffectsRef = useRef<SoundEffect[] | undefined>(undefined);
+  const [rulerViewportWidth, setRulerViewportWidth] = useState(0);
+  const rulerWheelHandler = useCallback((e: WheelEvent) => {
+    e.preventDefault();
+    const el = e.currentTarget as HTMLDivElement;
+    if (el.scrollWidth <= el.clientWidth) return;
+    el.scrollLeft += e.deltaY;
+  }, []);
 
   const [isDragging, setIsDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -674,6 +689,8 @@ export const VideoItem = ({
   const [showTransitionModal, setShowTransitionModal] = useState(false);
   const [showVoiceoverModal, setShowVoiceoverModal] = useState(false);
   const [showSoundModal, setShowSoundModal] = useState(false);
+  const [showTitleOverlayMenu, setShowTitleOverlayMenu] = useState(false);
+  const titleOverlayMenuRef = useRef<HTMLDivElement | null>(null);
 
   const hasMedia = !!video.file;
 
@@ -689,6 +706,18 @@ export const VideoItem = ({
     else el.pause();
     el.muted = previewMuted;
   }, [previewPlaying, previewMuted]);
+
+  // Close title overlay menu on outside click
+  useEffect(() => {
+    if (!showTitleOverlayMenu) return;
+    const onOutside = (e: MouseEvent) => {
+      if (titleOverlayMenuRef.current && !titleOverlayMenuRef.current.contains(e.target as Node)) {
+        setShowTitleOverlayMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [showTitleOverlayMenu]);
 
   const formatTime = (s: number) => {
     const m = Math.floor(s / 60);
@@ -727,7 +756,26 @@ export const VideoItem = ({
       clipDuration: video.clipDuration || 5,
       trimStart: 0,
       trimEnd: v.metadata?.duration,
-    });
+      numberAppearance: {
+        font: 'Archivo Black',
+        bold: true,
+        color: '#ffffff',
+        strokeWidth: 1,
+        strokeColor: '#000000',
+        fontSize: 28,
+      },
+      titleOverlay: {
+        enabled: false,
+        text: '',
+        fontSize: 28,
+        color: '#ffffff',
+        fontFamily: 'Arial',
+        bold: false,
+        strokeWidth: 2,
+        strokeColor: '#000000',
+        position: 'bottom',
+      },
+    } as any);
   };
 
   const handleProcessLink = async () => {
@@ -866,7 +914,7 @@ export const VideoItem = ({
          Editing tools – only shown when a video file is loaded
          ════════════════════════════════════════════════════════════ */}
       {hasMedia && (
-        <div className="space-y-3 pt-2 border-t border-white/5">
+        <div className="space-y-3 pt-2 border-t border-white/5 min-w-0">
 
           {/* ── Video Drag ───────────────────────────────────── */}
           <div className="flex items-center justify-between">
@@ -1054,11 +1102,21 @@ export const VideoItem = ({
 
           {/* ── Start/End time + ruler timeline ─────────────────── */}
           {(() => {
+            soundEffectsRef.current = video.soundEffects;
             const dur = video.duration || 30;
             const trimS = video.trimStart || 0;
             const trimE = video.trimEnd ?? dur;
             const rulerRef = { current: null as HTMLDivElement | null };
             const clampTime = (v: number) => Math.round(Math.max(0, Math.min(dur, v)) * 10) / 10;
+
+            const RULER_PAD_LEFT = 17;
+            const RULER_PAD_RIGHT = 34;
+            const RULER_HEIGHT = 100;
+            const RULER_TIME_SCALE_HEIGHT = 48;
+            const PX_PER_SEC = (dur < 7 && rulerViewportWidth > 0)
+              ? (rulerViewportWidth - RULER_PAD_LEFT - RULER_PAD_RIGHT) / dur
+              : 40;
+            const timeToPx = (t: number) => RULER_PAD_LEFT + t * PX_PER_SEC;
 
             const handleRulerDrag = (e: React.MouseEvent | React.TouchEvent, which: 'start' | 'end') => {
               e.preventDefault();
@@ -1068,8 +1126,9 @@ export const VideoItem = ({
 
               const move = (clientX: number) => {
                 const rect = ruler.getBoundingClientRect();
-                const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-                const time = clampTime(pct * dur);
+                const scrollLeft = ruler.scrollLeft || 0;
+                const contentX = clientX - rect.left + scrollLeft - RULER_PAD_LEFT;
+                const time = clampTime(contentX / PX_PER_SEC);
                 if (which === 'start') {
                   handleTrimChange(Math.min(time, trimE - 0.1), trimE);
                 } else {
@@ -1091,11 +1150,56 @@ export const VideoItem = ({
               window.addEventListener('touchend', onEnd);
             };
 
-            const ticks: number[] = [];
-            for (let i = 0; i <= Math.ceil(dur); i++) ticks.push(i);
+            const handleSfxBlockDrag = (e: React.MouseEvent | React.TouchEvent, sfxId: string, sfxDuration: number, blockStartFallback: number) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const ruler = rulerRef.current;
+              if (!ruler) return;
+              const list = soundEffectsRef.current || [];
+              const effect = list.find((s) => s.id === sfxId);
+              const initialStartTime = effect?.startTime ?? blockStartFallback;
+              const maxStart = Math.max(trimS, trimE - sfxDuration);
+              const clientX0 = 'touches' in e ? e.touches[0].clientX : e.clientX;
+              const rect0 = ruler.getBoundingClientRect();
+              const scrollLeft0 = ruler.scrollLeft || 0;
+              const contentX0 = clientX0 - rect0.left + scrollLeft0 - RULER_PAD_LEFT;
+              const timeAtPointer0 = contentX0 / PX_PER_SEC;
+              const dragOffsetTime = initialStartTime - timeAtPointer0;
+              const videoId = video.id;
+
+              const move = (clientX: number) => {
+                const rect = ruler.getBoundingClientRect();
+                const scrollLeft = ruler.scrollLeft || 0;
+                const contentX = clientX - rect.left + scrollLeft - RULER_PAD_LEFT;
+                const timeAtPointer = contentX / PX_PER_SEC;
+                let time = Math.round((timeAtPointer + dragOffsetTime) * 10) / 10;
+                time = Math.max(trimS, Math.min(maxStart, time));
+                const currentList = soundEffectsRef.current || [];
+                const newList = currentList.map((s) =>
+                  s.id === sfxId ? { ...s, startTime: time } : s
+                ) as SoundEffect[];
+                soundEffectsRef.current = newList;
+                onUpdate(videoId, { soundEffects: newList } as any);
+              };
+
+              const onMouseMove = (ev: MouseEvent) => move(ev.clientX);
+              const onTouchMove = (ev: TouchEvent) => { ev.preventDefault(); if (ev.touches[0]) move(ev.touches[0].clientX); };
+              const onEnd = () => {
+                window.removeEventListener('mousemove', onMouseMove);
+                window.removeEventListener('mouseup', onEnd);
+                window.removeEventListener('touchmove', onTouchMove);
+                window.removeEventListener('touchend', onEnd);
+              };
+              window.addEventListener('mousemove', onMouseMove);
+              window.addEventListener('mouseup', onEnd);
+              window.addEventListener('touchmove', onTouchMove, { passive: false });
+              window.addEventListener('touchend', onEnd);
+            };
+
+            const minorStep = dur > 10 ? 1 : 0.5;
 
             return (
-              <div className="space-y-2">
+              <div className="space-y-2 min-w-0 overflow-hidden">
                 {/* Number inputs */}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -1124,107 +1228,174 @@ export const VideoItem = ({
                   </div>
                 </div>
 
-                {/* Ruler timeline */}
+                {/* Ruler timeline: fixed 100px height, fixed px-per-second spacing (snippet-style) */}
                 {(() => {
                   const sfxList = video.soundEffects || [];
                   const sfxTimelineColors = ['#3b82f6', '#22c55e', '#f97316', '#a855f7', '#14b8a6', '#eab308', '#ec4899', '#ef4444'];
-                  // Each sound block is spread evenly across the selected range
-                  const sfxBlockWidth = sfxList.length > 0 ? Math.min(((trimE - trimS) / sfxList.length) / dur * 100, 25) : 0;
+                  const rulerContentWidth = timeToPx(dur) + RULER_PAD_RIGHT;
                   return (
                 <div
-                  ref={(el) => { rulerRef.current = el; }}
-                  className="relative select-none"
-                  style={{ height: 48 }}
+                  ref={(el) => {
+                    const prev = rulerElRef.current;
+                    rulerElRef.current = el;
+                    rulerRef.current = el;
+                    if (prev && prev !== el) {
+                      prev.removeEventListener('wheel', rulerWheelHandler);
+                    }
+                    if (rulerResizeObserverRef.current) {
+                      rulerResizeObserverRef.current.disconnect();
+                      rulerResizeObserverRef.current = null;
+                    }
+                    if (el) {
+                      el.addEventListener('wheel', rulerWheelHandler, { passive: false });
+                      if (dur < 7) {
+                        setRulerViewportWidth(el.clientWidth);
+                        const ro = new ResizeObserver(() => setRulerViewportWidth(el!.clientWidth));
+                        ro.observe(el);
+                        rulerResizeObserverRef.current = ro;
+                      }
+                      // Scroll to end only for a ruler we haven't scrolled yet; same el after ref(null) won't scroll (fixes Strict Mode + drag re-renders)
+                      if (dur > 0 && rulerScrolledToEndRef.current !== el) {
+                        rulerScrolledToEndRef.current = el;
+                        const endPx = timeToPx(trimE);
+                        const needScroll = el.scrollWidth > el.clientWidth && endPx > el.clientWidth - RULER_PAD_RIGHT - 40;
+                        if (needScroll) el.scrollLeft = Math.max(0, endPx - el.clientWidth + RULER_PAD_RIGHT + 60);
+                      }
+                    }
+                  }}
+                  className="relative select-none overflow-x-scroll overflow-y-hidden rounded-lg border border-zinc-700 bg-zinc-900 w-full max-w-full min-w-0 ruler-timeline-scroll touch-pan-x"
+                  style={{
+                    height: RULER_HEIGHT,
+                    paddingLeft: RULER_PAD_LEFT,
+                    paddingRight: RULER_PAD_RIGHT,
+                  }}
                 >
-                  {/* Ruler background */}
-                  <div className="absolute left-0 right-0 top-0 h-7 bg-zinc-900 rounded-md border border-zinc-700 overflow-hidden">
+                  <div className="relative flex-shrink-0" style={{ height: '100%', width: rulerContentWidth }}>
                     {/* Selected range highlight */}
                     <div
                       className="absolute top-0 bottom-0 bg-zinc-700/40"
                       style={{
-                        left: `${(trimS / dur) * 100}%`,
-                        width: `${((trimE - trimS) / dur) * 100}%`,
+                        left: timeToPx(trimS),
+                        width: (trimE - trimS) * PX_PER_SEC,
                       }}
                     />
-                    {/* Sound effect overlay blocks */}
+                    {/* Sound effect overlay blocks (below time scale so they don't obscure ticks/labels) */}
                     {sfxList.map((sfx, i) => {
-                      const blockStart = trimS + (i * (trimE - trimS) / sfxList.length);
-                      const leftPct = dur > 0 ? (blockStart / dur) * 100 : 0;
+                      const blockStart = sfx.startTime ?? (trimS + (i * (trimE - trimS) / sfxList.length));
+                      const leftPx = timeToPx(blockStart);
+                      const sfxBlockWidthPx = Math.min(sfx.duration * PX_PER_SEC, 80);
                       return (
                         <div
                           key={sfx.id}
-                          className="absolute top-0 bottom-0 flex items-center gap-0.5 px-0.5 overflow-hidden z-[1]"
+                          role="button"
+                          tabIndex={0}
+                          className="absolute left-0 flex items-center gap-0.5 px-0.5 overflow-hidden z-[1] cursor-grab active:cursor-grabbing touch-none"
                           style={{
-                            left: `${leftPct}%`,
-                            width: `${sfxBlockWidth}%`,
+                            left: leftPx,
+                            top: RULER_TIME_SCALE_HEIGHT,
+                            height: RULER_HEIGHT - RULER_TIME_SCALE_HEIGHT,
+                            width: sfxBlockWidthPx,
                             backgroundColor: sfxTimelineColors[i % sfxTimelineColors.length],
                             borderRight: '1px solid rgba(0,0,0,0.3)',
                           }}
+                          onMouseDown={(e) => { if (e.button === 0) handleSfxBlockDrag(e, sfx.id, sfx.duration, blockStart); }}
+                          onTouchStart={(e) => handleSfxBlockDrag(e, sfx.id, sfx.duration, blockStart)}
                         >
-                          <span className="text-[7px] font-bold text-white truncate leading-none">
+                          <span className="text-[7px] font-bold text-white truncate leading-none pointer-events-none">
                             {i + 1}. {sfx.name.replace(/_/g, ' ').split(' ')[0].substring(0, 3)}...
                           </span>
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation();
                               const updated = sfxList.filter((s) => s.id !== sfx.id);
                               onUpdate(video.id, { soundEffects: updated } as any);
                             }}
-                            className="flex-shrink-0 opacity-70 hover:opacity-100"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            className="flex-shrink-0 opacity-70 hover:opacity-100 cursor-pointer"
                           >
                             <X size={7} className="text-white" strokeWidth={3} />
                           </button>
                         </div>
                       );
                     })}
-                    {/* Tick marks */}
-                    {ticks.map((sec) => {
-                      const pct = dur > 0 ? (sec / dur) * 100 : 0;
+                    {/* Tick marks: minor 1px/15px gray, half-second 2px/22px #ccc, integer 2px/30px white + label */}
+                    {Array.from({ length: Math.ceil(dur / minorStep) + 1 }, (_, i) => i * minorStep).filter((t) => t <= dur).map((t) => {
+                      const left = timeToPx(t);
+                      const isInteger = t % 1 === 0;
+                      const isHalf = !isInteger && t % 0.5 === 0;
+                      const tickHeight = isInteger ? 30 : isHalf ? 22 : 15;
+                      const tickWidth = isInteger || isHalf ? 2 : 1;
+                      const tickColor = isInteger ? 'rgb(255,255,255)' : isHalf ? 'rgb(204,204,204)' : 'rgb(153,153,153)';
                       return (
-                        <div key={sec} className="absolute top-0" style={{ left: `${pct}%` }}>
-                          <div className="w-px bg-zinc-500" style={{ height: sec % 5 === 0 ? 14 : 8 }} />
-                          {sec % 1 === 0 && (
+                        <div key={t} className="absolute top-0" style={{ left: left - tickWidth / 2 }}>
+                          <div style={{ width: tickWidth, height: tickHeight, background: tickColor }} />
+                          {isInteger && (
                             <span
-                              className="absolute text-[9px] text-zinc-500 tabular-nums"
-                              style={{ top: 14, left: -4, width: 16, textAlign: 'center' }}
+                              className="absolute font-bold text-white tabular-nums whitespace-nowrap"
+                              style={{ top: 32, left: -8, width: 16, textAlign: 'center', fontSize: 13 }}
                             >
-                              {sec}
+                              {Math.floor(t)}
                             </span>
                           )}
                         </div>
                       );
                     })}
-      </div>
-
-                  {/* Start handle (green) */}
-                  <div
-                    className="absolute cursor-ew-resize z-10"
-                    style={{ top: 0, left: `calc(${(trimS / dur) * 100}% - 2px)` }}
-                    onMouseDown={(e) => handleRulerDrag(e, 'start')}
-                    onTouchStart={(e) => handleRulerDrag(e, 'start')}
-                  >
-                    <div className="w-1 h-7 bg-green-500 rounded-sm" />
+                    {/* Start handle (green) — snippet: 3px, 120px height, rgb(40,167,69); touch-action: none so handle drag wins over ruler scroll */}
                     <div
-                      className="absolute top-7 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums whitespace-nowrap"
-                      style={{ backgroundColor: '#22c55e', left: '50%', transform: 'translateX(-50%)' }}
+                      className="absolute cursor-ew-resize z-[4] rounded-sm"
+                      style={{
+                        left: timeToPx(trimS) - 1.5,
+                        top: 0,
+                        width: 3,
+                        height: RULER_HEIGHT,
+                        backgroundColor: 'rgb(40, 167, 69)',
+                        boxShadow: '0 0 3px rgba(0,0,0,0.3)',
+                        touchAction: 'none',
+                      }}
+                      onMouseDown={(e) => handleRulerDrag(e, 'start')}
+                      onTouchStart={(e) => handleRulerDrag(e, 'start')}
                     >
-                      Start: {trimS.toFixed(1)}
+                      <div
+                        className="absolute rounded px-1.5 py-0.5 text-white text-xs font-semibold tabular-nums whitespace-nowrap"
+                        style={{
+                          backgroundColor: 'rgb(40, 167, 69)',
+                          top: 0,
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          cursor: 'ew-resize',
+                        }}
+                      >
+                        Start: {trimS.toFixed(1)}
+                      </div>
                     </div>
-                  </div>
-
-                  {/* End handle (light red) */}
-                  <div
-                    className="absolute cursor-ew-resize z-10"
-                    style={{ top: 0, left: `calc(${(trimE / dur) * 100}% - 2px)` }}
-                    onMouseDown={(e) => handleRulerDrag(e, 'end')}
-                    onTouchStart={(e) => handleRulerDrag(e, 'end')}
-                  >
-                    <div className="w-1 h-7 bg-red-400 rounded-sm" />
+                    {/* End handle (red) — snippet: 3px, 120px height, rgb(220,53,69); touch-action: none so handle drag wins over ruler scroll */}
                     <div
-                      className="absolute top-7 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums whitespace-nowrap"
-                      style={{ backgroundColor: '#f87171', left: '50%', transform: 'translateX(-50%)' }}
+                      className="absolute cursor-ew-resize z-[4] rounded-sm"
+                      style={{
+                        left: timeToPx(trimE) - 1.5,
+                        top: 0,
+                        width: 3,
+                        height: RULER_HEIGHT,
+                        backgroundColor: 'rgb(220, 53, 69)',
+                        boxShadow: '0 0 3px rgba(0,0,0,0.3)',
+                        touchAction: 'none',
+                      }}
+                      onMouseDown={(e) => handleRulerDrag(e, 'end')}
+                      onTouchStart={(e) => handleRulerDrag(e, 'end')}
                     >
-                      End: {trimE.toFixed(1)}
+                      <div
+                        className="absolute rounded px-1.5 py-0.5 text-white text-xs font-semibold tabular-nums whitespace-nowrap"
+                        style={{
+                          backgroundColor: 'rgb(220, 53, 69)',
+                          top: 20,
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          cursor: 'ew-resize',
+                        }}
+                      >
+                        End: {trimE.toFixed(1)}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1312,7 +1483,8 @@ export const VideoItem = ({
                   onClose={() => setShowSoundModal(false)}
                   existingSounds={sfxList}
                   onAdd={(effect) => {
-                    onUpdate(video.id, { soundEffects: [...sfxList, effect] } as any);
+                    const trimS = video.trimStart ?? 0;
+                    onUpdate(video.id, { soundEffects: [...sfxList, { ...effect, startTime: trimS }] } as any);
                   }}
                 />
               </div>
@@ -1322,7 +1494,7 @@ export const VideoItem = ({
           {/* ── Video Number Appearance ────────────────────────── */}
           <CollapsibleSection title={`Video Number ${index + 1} Appearance`} icon={Sparkles}>
             {(() => {
-              const numApp = video.numberAppearance || { font: 'Archivo Black', bold: true, color: '#eb1d23', strokeWidth: 7, strokeColor: '#000000' };
+              const numApp = video.numberAppearance || { font: 'Archivo Black', bold: true, color: '#ffffff', strokeWidth: 1, strokeColor: '#000000', fontSize: 28 };
               const updateNum = (patch: Partial<typeof numApp>) =>
                 onUpdate(video.id, { numberAppearance: { ...numApp, ...patch } } as any);
               return (
@@ -1429,13 +1601,21 @@ export const VideoItem = ({
           {/* ── Video Title ────────────────────────────────────── */}
           <CollapsibleSection title="Video Title" icon={Type}>
             {(() => {
-              const tov = video.titleOverlay || { enabled: false, text: '', fontSize: 18, color: '#ffffff', fontFamily: 'Arial', bold: false, strokeWidth: 2, strokeColor: '#000000', position: 'bottom' as const };
-              const updateTov = (patch: Partial<typeof tov>) =>
-                onUpdate(video.id, { titleOverlay: { ...tov, ...patch } } as any);
+              const tov = video.titleOverlay || { enabled: false, text: '', fontSize: 28, color: '#ffffff', fontFamily: 'Arial', bold: false, strokeWidth: 2, strokeColor: '#000000', position: 'bottom' as const };
+              const defaultNumApp = { font: 'Archivo Black', bold: true, color: '#ffffff', strokeWidth: 1, strokeColor: '#000000', fontSize: 28 };
+              const numApp = video.numberAppearance || defaultNumApp;
+              const updateTov = (patch: Partial<typeof tov>) => {
+                const next = { ...tov, ...patch };
+                onUpdate(video.id, { titleOverlay: next } as any);
+                if ('fontSize' in patch && patch.fontSize != null) {
+                  onUpdate(video.id, { numberAppearance: { ...numApp, fontSize: patch.fontSize } } as any);
+                }
+              };
+              const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72];
               return (
                 <div className="space-y-3">
                   {/* Toolbar row */}
-                  <div className="flex items-center gap-1 bg-zinc-800 rounded-lg p-1">
+                  <div className="flex items-center gap-1 bg-zinc-800 rounded-lg p-1 flex-wrap">
                     {/* Emoji placeholder */}
                     <button type="button" className="w-8 h-8 flex items-center justify-center rounded hover:bg-zinc-700 text-base transition-colors">😊</button>
 
@@ -1451,6 +1631,18 @@ export const VideoItem = ({
                       ))}
                     </select>
 
+                    {/* Font size */}
+                    <select
+                      value={tov.fontSize ?? 28}
+                      onChange={(e) => updateTov({ fontSize: Number(e.target.value) })}
+                      className="h-8 px-1.5 bg-zinc-700 border-none rounded text-xs text-white outline-none cursor-pointer appearance-none w-12"
+                      title="Title size"
+                    >
+                      {FONT_SIZES.map((n) => (
+                        <option key={n} value={n}>{n}</option>
+                      ))}
+                    </select>
+
                     {/* Bold */}
                     <button
                       type="button"
@@ -1460,10 +1652,42 @@ export const VideoItem = ({
                       B
                     </button>
 
-                    {/* More menu placeholder */}
-                    <button type="button" className="w-8 h-8 flex items-center justify-center rounded hover:bg-zinc-700 text-zinc-400 transition-colors ml-auto">
-                      <MoreVertical size={14} />
-                    </button>
+                    {/* More menu: Position + Show title */}
+                    <div className="relative ml-auto" ref={titleOverlayMenuRef}>
+                      <button
+                        type="button"
+                        onClick={() => setShowTitleOverlayMenu((v) => !v)}
+                        className={`w-8 h-8 flex items-center justify-center rounded transition-colors ${showTitleOverlayMenu ? 'bg-zinc-600 text-white' : 'hover:bg-zinc-700 text-zinc-400'}`}
+                        title="More options"
+                      >
+                        <MoreVertical size={14} />
+                      </button>
+                      {showTitleOverlayMenu && (
+                        <div className="absolute right-0 top-full mt-1 py-1 min-w-[140px] bg-zinc-800 border border-zinc-600 rounded-lg shadow-xl z-50">
+                          <div className="px-2 py-1.5 text-[10px] uppercase tracking-wider text-zinc-500">Position</div>
+                          {(['top', 'center', 'bottom'] as const).map((pos) => (
+                            <button
+                              key={pos}
+                              type="button"
+                              onClick={() => { updateTov({ position: pos }); setShowTitleOverlayMenu(false); }}
+                              className={`w-full px-3 py-1.5 text-left text-xs capitalize ${tov.position === pos ? 'bg-blue-600/30 text-blue-200' : 'text-zinc-200 hover:bg-zinc-700'}`}
+                            >
+                              {pos}
+                            </button>
+                          ))}
+                          <div className="border-t border-zinc-700 my-1" />
+                          <label className="flex items-center gap-2 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={!!tov.enabled}
+                              onChange={(e) => { updateTov({ enabled: e.target.checked }); setShowTitleOverlayMenu(false); }}
+                              className="rounded border-zinc-600 bg-zinc-700 text-blue-500 focus:ring-blue-500"
+                            />
+                            Show title on video
+                          </label>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Text input */}
@@ -1472,8 +1696,12 @@ export const VideoItem = ({
                     onChange={(e) => updateTov({ text: e.target.value })}
                     placeholder="Enter title..."
                     rows={2}
-                    className="w-full px-3 py-2 bg-zinc-800 border border-white/5 rounded-lg text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-blue-500 resize-none"
-                    style={{ fontFamily: tov.fontFamily || 'Arial', fontWeight: tov.bold ? 'bold' : 'normal' }}
+                    className="w-full px-3 py-2 bg-zinc-800 border border-white/5 rounded-lg text-white placeholder-zinc-500 focus:outline-none focus:border-blue-500 resize-none"
+                    style={{
+                      fontFamily: tov.fontFamily || 'Arial',
+                      fontWeight: tov.bold ? 'bold' : 'normal',
+                      fontSize: (tov.fontSize ?? 28),
+                    }}
                   />
 
                   {/* Title Stroke */}
