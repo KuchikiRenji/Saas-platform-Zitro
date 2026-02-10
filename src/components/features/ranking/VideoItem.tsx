@@ -1316,7 +1316,7 @@ export const VideoItem = ({
                           >
                             <X size={7} className="text-white" strokeWidth={3} />
                           </button>
-                        </div>
+      </div>
                       );
                     })}
                     {/* Tick marks: minor 1px/15px gray, half-second 2px/22px #ccc, integer 2px/30px white + label */}

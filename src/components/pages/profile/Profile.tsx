@@ -31,6 +31,37 @@ export const Profile = ({ onNavigate }: ProfileProps) => {
     await updateProfile({ display_name: editName });
     setIsUpdating(false);
   };
+
+  if (!user) {
+    return (
+      <section className="animate-fade-in" aria-label={t('profile.title')}>
+        <div className="flex flex-col items-center justify-center min-h-[50vh] px-4 py-8 text-center">
+          <div className="w-16 h-16 rounded-full bg-blue-500/10 flex items-center justify-center mb-6">
+            <UserIcon size={32} className="text-blue-400" />
+          </div>
+          <h1 className="text-xl sm:text-2xl font-bold text-white mb-2">{t('profile.loginToView')}</h1>
+          <p className="text-zinc-400 text-sm sm:text-base max-w-sm mb-8">{t('profile.loginCta')}</p>
+          <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('app:navigate', { detail: { view: 'login' } }))}
+              className="px-6 py-3 rounded-xl bg-blue-500 hover:bg-blue-400 text-white font-semibold text-sm transition-all"
+            >
+              {t('auth.logIn')}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('app:navigate', { detail: { view: 'signup' } }))}
+              className="px-6 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-sm transition-all border border-white/10"
+            >
+              {t('auth.signUp')}
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       className="animate-fade-in"

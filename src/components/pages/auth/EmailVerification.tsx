@@ -188,6 +188,9 @@ export const EmailVerification = ({ email, onBack, onSuccess, onNavigateToLogin 
           <p className="text-[var(--color-text-secondary)]">
             {t('auth.enterVerificationCode8')} <span className="font-medium text-[var(--color-text-primary)]">{email}</span>
           </p>
+          <p className="text-sm text-[var(--color-text-secondary)] mt-2 opacity-90">
+            {t('auth.verificationEmailHint')}
+          </p>
         </header>
 
         <section

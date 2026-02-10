@@ -1,9 +1,45 @@
+import { useMemo } from 'react';
 import { Check } from 'lucide-react';
 import { useTranslation } from '../../../../hooks/useTranslation';
 import styles from '../LandingPage.module.css';
 
-export const FeaturesComparisonSection = () => {
+export type PlanForComparison = {
+  name: string;
+  features: {
+    aiVideos?: number;
+    exportMinutes?: number;
+    voiceMinutes?: number;
+    aiImages?: number;
+  } | null;
+};
+
+interface FeaturesComparisonSectionProps {
+  /** When provided, numeric feature values (workflow credits, voice, images) use DB plan features instead of fallbacks. */
+  plans?: PlanForComparison[];
+}
+
+export const FeaturesComparisonSection = ({ plans }: FeaturesComparisonSectionProps) => {
   const { t } = useTranslation();
+
+  const plansByTier = useMemo((): Record<'beginner' | 'pro' | 'premium', PlanForComparison | null> | null => {
+    if (!plans || plans.length === 0) return null;
+    const withPrice = plans as (PlanForComparison & { price_monthly?: number })[];
+    const sorted = [...withPrice].sort((a, b) => (a.price_monthly ?? 0) - (b.price_monthly ?? 0));
+    return {
+      beginner: sorted[0] ?? null,
+      pro: sorted[1] ?? null,
+      premium: sorted[2] ?? null,
+    };
+  }, [plans]);
+
+  const getNumericValueFromPlans = (plan: 'beginner' | 'pro' | 'premium', featureKey: string): string | undefined => {
+    const p = plansByTier?.[plan]?.features;
+    if (!p) return undefined;
+    if (featureKey === 'workflowCredits') return p.exportMinutes != null ? String(p.exportMinutes) : undefined;
+    if (featureKey === 'aiVoiceovers') return p.voiceMinutes != null ? String(p.voiceMinutes) : undefined;
+    if (featureKey === 'aiImages') return p.aiImages != null ? String(p.aiImages) : undefined;
+    return undefined;
+  };
 
   const workflowsFeatures = [
     { key: 'workflowCredits', beginner: '40', pro: '120', premium: '180' },
@@ -24,7 +60,8 @@ export const FeaturesComparisonSection = () => {
   ];
 
   const renderFeatureValue = (feature: typeof workflowsFeatures[0] | typeof toolsFeatures[0], plan: 'beginner' | 'pro' | 'premium') => {
-    const value = feature[plan];
+    const fromPlans = getNumericValueFromPlans(plan, feature.key);
+    const value = fromPlans !== undefined ? fromPlans : feature[plan];
     
     if (value === true) {
       // Show checkmark - solid green for Pro, outline for others

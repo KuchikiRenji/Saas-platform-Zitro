@@ -1375,6 +1375,15 @@
   }
 }
 
+.featuresListHeading {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--white-alpha-70, rgba(255, 255, 255, 0.7));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 0 0 0.5rem 0;
+}
+
 .featuresList {
   list-style: none;
   padding: 0;

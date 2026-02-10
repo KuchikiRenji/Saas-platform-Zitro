@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { Sparkles, ChevronRight, Loader2, User, Star, Crown, ArrowLeft } from 'lucide-react';
+import { Sparkles, ChevronRight, Loader2, User, Star, Crown, ArrowLeft, Check } from 'lucide-react';
 import { useTranslation } from '../../../hooks/useTranslation';
 import { useSubscription } from '../../../hooks/useSubscription';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -504,9 +504,9 @@ export const Pricing = ({ onBack }: PricingProps) => {
 
                 <div className={styles.planCardContent}>
                   <div className={`${styles.planIcon} ${isPopular ? styles.planIconPopular : styles.planIconDefault}`}>
-                    {icon === 'user' && <User size={20} style={{ color: 'var(--color-brand-primary)' }} />}
-                    {icon === 'star' && <Star size={20} style={{ color: 'var(--color-brand-primary)' }} />}
-                    {icon === 'crown' && <Crown size={20} style={{ color: 'var(--color-brand-primary)' }} />}
+                    {icon === 'user' && <User size={40} style={{ color: 'var(--color-brand-primary)' }} />}
+                    {icon === 'star' && <Star size={40} style={{ color: 'var(--color-brand-primary)' }} />}
+                    {icon === 'crown' && <Crown size={40} style={{ color: 'var(--color-brand-primary)' }} />}
                   </div>
 
                   <h3 className={styles.planName}>
@@ -540,12 +540,16 @@ export const Pricing = ({ onBack }: PricingProps) => {
                       { key: 'aiImages', count: features.aiImages },
                     ].filter(f => f.count !== undefined).map((feature) => (
                       <li key={feature.key} className={styles.featureItem}>
-                        <div className={`${styles.featureIcon} ${isPopular ? styles.featureIconPopular : styles.featureIconDefault}`}>
-                          <div className={`${styles.featureDot} ${isPopular ? styles.featureDotPopular : styles.featureDotDefault}`} />
-                        </div>
-                        <span className={styles.featureText}>{t(`landing.pricing.features.${feature.key}`, { count: feature.count })}</span>
+                        <Check size={18} className={styles.featureCheckIcon} aria-hidden />
+                        <span className={styles.featureText}>{t(`pricing.plans.${planId}.features.${feature.key}`, { count: feature.count })}</span>
                       </li>
                     ))}
+                    {(planId === 'pro' || planId === 'premium') && (
+                      <li className={styles.featureItem}>
+                        <Check size={18} className={styles.featureCheckIcon} aria-hidden />
+                        <span className={styles.featureText}>{t(`pricing.plans.${planId}.features.unlimitedScripts`)}</span>
+                      </li>
+                    )}
                   </ul>
 
                   <button

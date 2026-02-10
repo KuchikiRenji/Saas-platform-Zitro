@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Sparkles, User, Star, Crown, ChevronRight, Loader2 } from 'lucide-react';
 import { useTranslation } from '../../../../hooks/useTranslation';
 import { supabase, SUPABASE_CONFIGURED } from '../../../../lib/supabase';
@@ -246,6 +246,7 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
                     )}
                   </div>
                   <p className={styles.planDescription}>{t(`pricing.plans.${planId}.description`)}</p>
+                  <p className={styles.featuresListHeading}>{t('pricing.includedInPlan')}</p>
                   <ul className={styles.featuresList} role="list">
                     {[
                       { key: 'aiVideos', count: features.aiVideos },
@@ -257,9 +258,17 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
                         <div className={`${styles.featureIcon} ${isPopular ? styles.featureIconPopular : styles.featureIconDefault}`} aria-hidden="true">
                           <div className={`${styles.featureDot} ${isPopular ? styles.featureDotPopular : styles.featureDotDefault}`} />
                         </div>
-                        <span className={styles.featureText}>{t(`landing.pricing.features.${feature.key}`, { count: feature.count })}</span>
+                        <span className={styles.featureText}>{t(`pricing.plans.${planId}.features.${feature.key}`, { count: feature.count })}</span>
                       </li>
                     ))}
+                    {(planId === 'pro' || planId === 'premium') && (
+                      <li className={styles.featureItem} role="listitem">
+                        <div className={`${styles.featureIcon} ${isPopular ? styles.featureIconPopular : styles.featureIconDefault}`} aria-hidden="true">
+                          <div className={`${styles.featureDot} ${isPopular ? styles.featureDotPopular : styles.featureDotDefault}`} />
+                        </div>
+                        <span className={styles.featureText}>{t(`pricing.plans.${planId}.features.unlimitedScripts`)}</span>
+                      </li>
+                    )}
                   </ul>
                   <button 
                     onClick={() => onNavigate('signup')} 
@@ -275,7 +284,7 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
             })
           )}
         </div>
-        <FeaturesComparisonSection />
+        <FeaturesComparisonSection plans={plans} />
       </div>
     </section>
   );

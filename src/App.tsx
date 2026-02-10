@@ -264,7 +264,7 @@ const LayoutWithSidebar = ({ currentView, onNavigate, children, onCreateClick }:
 /** Gate: before navigating to a feature view, require auth + subscription + allowed feature. */
 const AppRoot = () => {
   const { user } = useAuth();
-  const { requireFeatureAccess } = usePaywall();
+  const { requireFeatureAccess, showPaywall } = usePaywall();
   const initialView = isBrowser ? resolveViewFromLocation(window.location.pathname) : 'landing';
   const initialMode = isBrowser ? resolveCreationMode(window.location.search, 'story') : 'story';
   const [currentView, setCurrentView] = useState<ViewType>(initialView);
@@ -316,22 +316,38 @@ const AppRoot = () => {
   /** For UI entry points: gate feature views (login modal / pricing / coming soon) before navigating. */
   const onNavigate = useCallback(
     (view: ViewType, mode?: CreationMode) => {
+      if (!user && view === 'profile') {
+        showPaywall('Profile');
+        return;
+      }
+      if (!user && view === 'pricing') {
+        showPaywall('Subscribe');
+        return;
+      }
       if (FEATURE_VIEWS.includes(view) && !requireFeatureAccess(view)) return;
       handleNavigate(view, mode);
     },
-    [handleNavigate, requireFeatureAccess]
+    [handleNavigate, requireFeatureAccess, user, showPaywall]
   );
 
   useEffect(() => {
     const handleAppNavigate = async (event: Event) => {
       const customEvent = event as CustomEvent<{ view: ViewType; mode?: CreationMode; search?: string }>;
       const { view, mode, search } = customEvent.detail;
+      if (!user && view === 'profile') {
+        showPaywall('Profile');
+        return;
+      }
+      if (!user && view === 'pricing') {
+        showPaywall('Subscribe');
+        return;
+      }
       await handleNavigate(view, mode, search);
     };
 
     window.addEventListener('app:navigate', handleAppNavigate as EventListener);
     return () => window.removeEventListener('app:navigate', handleAppNavigate as EventListener);
-  }, [handleNavigate]);
+  }, [handleNavigate, user, showPaywall]);
   const handleBack = useCallback(() => {
     handleNavigate('home');
   }, [handleNavigate]);

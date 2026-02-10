@@ -57,10 +57,9 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
 }
 
 .header {
@@ -107,6 +106,15 @@
   flex-direction: column;
   gap: 0.75rem;
   margin-bottom: 2rem;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.bottomSection {
+  flex-shrink: 0;
+  width: 100%;
 }
 
 .featureItem {
@@ -221,6 +229,29 @@
   padding: 1rem 0;
 }
 
+.authButtonsWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: auto;
+  max-width: 260px;
+  margin: 0 auto;
+}
+
+@media (min-width: 640px) {
+  .authButtonsWrap {
+    flex-direction: row;
+  }
+}
+
+.authButton {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+  padding: 0.75rem 1.25rem;
+  margin: 0 0.15rem;
+}
+
 .footerNote {
   margin-top: 1.5rem;
   font-size: 0.8125rem;
@@ -245,26 +276,197 @@
 
 @media (max-width: 480px) {
   .overlay {
-    padding: 0.75rem;
-    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+    padding: 0.5rem;
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    padding-right: 0.5rem;
   }
 
   .modal {
-    border-radius: 1.5rem;
-    max-height: calc(100dvh - 1.5rem);
+    border-radius: 1.25rem;
+    max-height: calc(100dvh - 1rem);
   }
 
   .content {
-    padding: 2.5rem 1.5rem;
-    padding-bottom: max(2rem, calc(env(safe-area-inset-bottom) + 1rem));
+    padding: 1.5rem 1rem 1rem;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .closeButton {
+    top: 0.75rem;
+    right: 0.75rem;
+  }
+
+  .header {
+    margin-bottom: 1.25rem;
+  }
+
+  .iconWrapper {
+    width: 56px;
+    height: 56px;
+    margin-bottom: 1rem;
   }
 
   .title {
-    font-size: 1.5rem;
+    font-size: 1.375rem;
+  }
+
+  .subtitle {
+    font-size: 0.875rem;
+  }
+
+  .featuresList {
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .featureItem {
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.75rem;
+  }
+
+  .featureText {
+    font-size: 0.8125rem;
+  }
+
+  .pricingPreview {
+    margin-bottom: 1.25rem;
+  }
+
+  .priceCard {
+    padding: 0.75rem;
+  }
+
+  .amount {
+    font-size: 1.75rem;
+  }
+
+  .upgradeButton {
+    padding: 1rem;
+    font-size: 1rem;
   }
 
   .authPrompt {
-    padding-bottom: 0.5rem;
+    padding: 0.5rem 0;
+  }
+
+  .footerNote {
+    margin-top: 1rem;
+    font-size: 0.75rem;
+  }
+}
+
+/* Smallest viewports: minimal margins so modal fits without page scroll */
+@media (max-width: 480px) and (max-height: 600px) {
+  .overlay {
+    padding: 6px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+    padding-right: 6px;
+  }
+
+  .modal {
+    max-height: calc(100dvh - 12px);
+    border-radius: 1rem;
+  }
+
+  .content {
+    padding: 1rem 0.75rem 0.75rem;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  .closeButton {
+    top: 0.5rem;
+    right: 0.5rem;
+    padding: 0.25rem;
+  }
+
+  .header {
+    margin-bottom: 0.75rem;
+  }
+
+  .iconWrapper {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 0.5rem;
+  }
+
+  .title {
+    font-size: 1.125rem;
+    margin-bottom: 0.375rem;
+  }
+
+  .subtitle {
+    font-size: 0.8125rem;
+  }
+
+  .featuresList {
+    gap: 0.375rem;
+    margin-bottom: 0.5rem;
+  }
+
+  /* Show only 2 feature items so Log In + Sign up fit without scrolling */
+  .featureItem:nth-child(n+3) {
+    display: none;
+  }
+
+  .featureItem {
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.5rem;
+  }
+
+  .featureItem svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .featureText {
+    font-size: 0.75rem;
+  }
+
+  .pricingPreview {
+    margin-bottom: 0.75rem;
+  }
+
+  .priceCard {
+    padding: 0.5rem;
+  }
+
+  .priceLabel {
+    font-size: 0.625rem;
+  }
+
+  .amount {
+    font-size: 1.5rem;
+  }
+
+  .period {
+    font-size: 0.875rem;
+  }
+
+  .upgradeButton {
+    padding: 0.75rem;
+    font-size: 0.9375rem;
+  }
+
+  .authPrompt {
+    padding: 0.125rem 0 0;
+  }
+
+  .authPrompt > p {
+    margin-bottom: 0.375rem;
+  }
+
+  .authButtonsWrap {
+    gap: 0.375rem;
+    max-width: 240px;
+  }
+
+  .authButton {
+    padding: 0.5rem 1rem;
+  }
+
+  .footerNote {
+    margin-top: 0.375rem;
+    font-size: 0.6875rem;
   }
 }
 

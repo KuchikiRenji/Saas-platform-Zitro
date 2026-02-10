@@ -109,43 +109,45 @@ export const PaywallModal: React.FC = () => {
             ))}
           </div>
 
-          {!user ? (
-            <div className={styles.authPrompt}>
-              <p className="text-sm text-zinc-400 mb-4">{t('paywall.loginOrRegister') || t('paywall.loginRequired')}</p>
-              <div className="flex flex-col sm:flex-row gap-2 w-full">
-                <button type="button" className={styles.upgradeButton} onClick={handleLogin}>
-                  <User size={20} />
-                  <span>{t('auth.logIn')}</span>
-                </button>
-                <button type="button" className={styles.upgradeButton} onClick={handleRegister}>
-                  <UserPlus size={20} />
-                  <span>{t('auth.signUp') || 'Register'}</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className={styles.pricingPreview}>
-                <div className={styles.priceCard}>
-                  <span className={styles.priceLabel}>{t('paywall.startingAt')}</span>
-                  <div className={styles.priceValue}>
-                    <span className={styles.currency}>CA$</span>
-                    <span className={styles.amount}>24.99</span>
-                    <span className={styles.period}>/{t('common.month')}</span>
-                  </div>
+          <div className={styles.bottomSection}>
+            {!user ? (
+              <div className={styles.authPrompt}>
+                <p className="text-sm text-zinc-400 mb-4">{t('paywall.loginOrRegister') || t('paywall.loginRequired')}</p>
+                <div className={styles.authButtonsWrap}>
+                  <button type="button" className={`${styles.upgradeButton} ${styles.authButton}`} onClick={handleLogin}>
+                    <User size={20} />
+                    <span>{t('auth.logIn')}</span>
+                  </button>
+                  <button type="button" className={`${styles.upgradeButton} ${styles.authButton}`} onClick={handleRegister}>
+                    <UserPlus size={20} />
+                    <span>{t('auth.signUp') || 'Register'}</span>
+                  </button>
                 </div>
               </div>
+            ) : (
+              <>
+                <div className={styles.pricingPreview}>
+                  <div className={styles.priceCard}>
+                    <span className={styles.priceLabel}>{t('paywall.startingAt')}</span>
+                    <div className={styles.priceValue}>
+                      <span className={styles.currency}>CA$</span>
+                      <span className={styles.amount}>24.99</span>
+                      <span className={styles.period}>/{t('common.month')}</span>
+                    </div>
+                  </div>
+                </div>
 
-              <button className={styles.upgradeButton} onClick={handleAction}>
-                <Sparkles size={20} />
-                <span>{t('paywall.upgradeNow')}</span>
-              </button>
-            </>
-          )}
+                <button className={styles.upgradeButton} onClick={handleAction}>
+                  <Sparkles size={20} />
+                  <span>{t('paywall.upgradeNow')}</span>
+                </button>
+              </>
+            )}
 
-          <p className={styles.footerNote}>
-            {t('paywall.cancelAnytime')}
-          </p>
+            <p className={styles.footerNote}>
+              {t('paywall.cancelAnytime')}
+            </p>
+          </div>
         </div>
       </div>
     </div>
