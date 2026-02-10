@@ -31,6 +31,8 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
   const [isLoading, setIsLoading] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [signupSuccess, setSignupSuccess] = useState(false);
+  /** Email address the verification code was sent to (from Supabase). Ensures OTP is verified against the same address. */
+  const [verificationEmail, setVerificationEmail] = useState('');
 
   const validateForm = (): boolean => {
     const newErrors: { name?: string; email?: string; password?: string } = {};
@@ -69,8 +71,9 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
     setIsLoading(true);
     setErrors({});
 
+    const trimmedEmail = email.trim();
     try {
-      const { data, error } = await signUpWithEmail(email, password, {
+      const { data, error } = await signUpWithEmail(trimmedEmail, password, {
         full_name: name.trim(),
       });
 
@@ -90,8 +93,9 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
         return;
       }
 
-      // If user needs email confirmation
+      // If user needs email confirmation: use the exact email Supabase sent the code to
       if (data?.user && !data.session) {
+        setVerificationEmail(data.user.email ?? trimmedEmail);
         setSignupSuccess(true);
         return;
       }
@@ -156,7 +160,7 @@ export const Signup = ({ onBack, onSuccess, onNavigateToLogin }: SignupProps) =>
 
         {signupSuccess ? (
           <EmailVerification
-            email={email}
+            email={verificationEmail || email.trim()}
             onBack={onBack}
             onSuccess={onSuccess}
             onNavigateToLogin={onNavigateToLogin}
