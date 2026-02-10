@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Sparkles, User, Star, Crown, ChevronRight, Loader2 } from 'lucide-react';
+import { Sparkles, User, Star, Crown, ChevronRight, Loader2, Check } from 'lucide-react';
 import { useTranslation } from '../../../../hooks/useTranslation';
 import { supabase, SUPABASE_CONFIGURED } from '../../../../lib/supabase';
 import { SUPABASE_CONFIG } from '../../../../constants/apiKeys';
@@ -255,17 +255,13 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
                       { key: 'aiImages', count: features.aiImages },
                     ].filter(f => f.count !== undefined).map((feature) => (
                       <li key={feature.key} className={styles.featureItem} role="listitem">
-                        <div className={`${styles.featureIcon} ${isPopular ? styles.featureIconPopular : styles.featureIconDefault}`} aria-hidden="true">
-                          <div className={`${styles.featureDot} ${isPopular ? styles.featureDotPopular : styles.featureDotDefault}`} />
-                        </div>
+                        <Check size={18} className={styles.featureCheckIcon} aria-hidden />
                         <span className={styles.featureText}>{t(`pricing.plans.${planId}.features.${feature.key}`, { count: feature.count })}</span>
                       </li>
                     ))}
                     {(planId === 'pro' || planId === 'premium') && (
                       <li className={styles.featureItem} role="listitem">
-                        <div className={`${styles.featureIcon} ${isPopular ? styles.featureIconPopular : styles.featureIconDefault}`} aria-hidden="true">
-                          <div className={`${styles.featureDot} ${isPopular ? styles.featureDotPopular : styles.featureDotDefault}`} />
-                        </div>
+                        <Check size={18} className={styles.featureCheckIcon} aria-hidden />
                         <span className={styles.featureText}>{t(`pricing.plans.${planId}.features.unlimitedScripts`)}</span>
                       </li>
                     )}
