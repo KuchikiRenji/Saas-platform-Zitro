@@ -854,6 +854,14 @@
   }
 }
 
+.currencyNote {
+  text-align: center;
+  color: var(--white-alpha-50);
+  font-size: 0.75rem;
+  margin: -1rem auto 1.5rem;
+  opacity: 0.85;
+}
+
 .thumbnailsWrapper {
   position: relative;
   width: 100%;

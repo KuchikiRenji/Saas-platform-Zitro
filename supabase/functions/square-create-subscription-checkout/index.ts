@@ -66,16 +66,19 @@ serve(async (req) => {
       square_plan_id_annual: plan.square_plan_id_annual
     })
 
-    const squarePlanId = interval === 'annual' 
-      ? plan.square_plan_id_annual 
+    const squarePlanId = interval === 'annual'
+      ? plan.square_plan_id_annual
       : plan.square_plan_id_monthly
 
     if (!squarePlanId) {
       console.error('❌ Missing Square plan ID for interval:', interval)
       throw new Error(`Square plan ID not configured for ${interval} billing`)
     }
-    
-    console.log('🔑 Using Square plan ID:', squarePlanId, 'for', interval, 'billing')
+
+    if (interval === 'annual' && plan.square_plan_id_annual === plan.square_plan_id_monthly) {
+      console.warn('⚠️ Annual selected but square_plan_id_annual equals square_plan_id_monthly – invoice may show monthly price. Check subscription_plans in DB.')
+    }
+    console.log('🔑 Using Square plan ID:', squarePlanId, 'for', interval, 'billing (monthly ID:', plan.square_plan_id_monthly, '| annual ID:', plan.square_plan_id_annual, ')')
 
     const SQUARE_ACCESS_TOKEN = Deno.env.get('SQUARE_ACCESS_TOKEN')
     const SQUARE_API_URL = Deno.env.get('SQUARE_API_URL') || 'https://connect.squareupsandbox.com'
@@ -97,15 +100,87 @@ serve(async (req) => {
     const customerId = await getOrCreateSquareCustomer(supabase, user.id, SQUARE_ACCESS_TOKEN, SQUARE_API_URL)
     console.log('✅ Customer ID:', customerId)
 
-    // Create subscription - Square will use phases from the plan variation
-    const subscriptionRequest = {
+    // Fetch plan variation to detect RELATIVE pricing (Square Dashboard plans often use RELATIVE)
+    let phasesForRequest: { ordinal: number; order_template_id: string }[] | undefined
+    try {
+      const catalogRes = await fetch(`${SQUARE_API_URL}/v2/catalog/batch-retrieve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+          'Square-Version': '2024-01-18',
+        },
+        body: JSON.stringify({ object_ids: [squarePlanId] }),
+      })
+      const catalogJson = await catalogRes.json()
+      const variationObj = catalogJson.objects?.find((o: { id: string }) => o.id === squarePlanId)
+      const variationData = variationObj?.subscription_plan_variation_data
+      const variationPhases = variationData?.phases || []
+      const hasRelativePhase = variationPhases.some(
+        (p: { pricing?: { type?: string } }) => p.pricing?.type === 'RELATIVE'
+      )
+      if (hasRelativePhase && variationPhases.length > 0) {
+        const catalogItemId = (interval === 'annual' && plan.square_catalog_item_id_annual)
+          ? plan.square_catalog_item_id_annual
+          : plan.square_catalog_item_id
+        if (!catalogItemId) {
+          throw new Error(
+            'This subscription plan uses variable pricing in Square. Add the plan\'s Square catalog item ID to subscription_plans.square_catalog_item_id (from Square Items → Edit item → URL), or recreate the plan in Square with a fixed price.'
+          )
+        }
+        const orderHeaders = {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+          'Square-Version': '2024-01-18',
+        }
+        const orderTemplateIds: string[] = []
+        for (let i = 0; i < variationPhases.length; i++) {
+          const orderRes = await fetch(`${SQUARE_API_URL}/v2/orders`, {
+            method: 'POST',
+            headers: orderHeaders,
+            body: JSON.stringify({
+              idempotency_key: crypto.randomUUID(),
+              order: {
+                location_id: SQUARE_LOCATION_ID,
+                state: 'DRAFT',
+                line_items: [
+                  { catalog_object_id: catalogItemId, quantity: '1' },
+                ],
+              },
+            }),
+          })
+          const orderJson = await orderRes.json()
+          if (!orderRes.ok || !orderJson.order?.id) {
+            console.error('Order template create failed:', orderJson)
+            throw new Error(orderJson.errors?.[0]?.detail || 'Failed to create order template for subscription')
+          }
+          orderTemplateIds.push(orderJson.order.id)
+        }
+        phasesForRequest = variationPhases.map((p: { ordinal?: number }, i: number) => ({
+          ordinal: p.ordinal ?? i,
+          order_template_id: orderTemplateIds[i],
+        }))
+        console.log('✅ Order templates created for RELATIVE plan, phases:', phasesForRequest.length)
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('square_catalog_item_id')) throw e
+      if (e instanceof Error && e.message.includes('order template')) throw e
+      console.warn('Could not fetch variation or build phases, proceeding without phases:', e)
+    }
+
+    const subscriptionRequest: {
+      idempotency_key: string
+      location_id: string
+      customer_id: string
+      plan_variation_id: string
+      phases?: { ordinal: number; order_template_id: string }[]
+    } = {
       idempotency_key: crypto.randomUUID(),
       location_id: SQUARE_LOCATION_ID,
       customer_id: customerId,
       plan_variation_id: squarePlanId,
-      // For RELATIVE pricing, phases are defined in the plan variation itself
-      // We just need to reference it - no need to pass phases here
     }
+    if (phasesForRequest?.length) subscriptionRequest.phases = phasesForRequest
 
     console.log('📤 Creating subscription with request:', JSON.stringify(subscriptionRequest, null, 2))
 
@@ -122,19 +197,85 @@ serve(async (req) => {
     const subscriptionResult = await subscriptionResponse.json()
 
     if (!subscriptionResponse.ok) {
-      console.error('❌ Square Subscription Error:', subscriptionResult)
-      const errorDetail = subscriptionResult.errors?.[0]?.detail || subscriptionResult.errors?.[0]?.field || subscriptionResult.errors?.[0]?.code || 'Subscription creation failed'
-      throw new Error(errorDetail)
+      const errorDetail = subscriptionResult.errors?.[0]?.detail || ''
+      const isRelativeError = typeof errorDetail === 'string' && errorDetail.includes('RELATIVE') && errorDetail.includes('phases on the subscription')
+
+      // Retry with phases if Square says RELATIVE pricing needs phases and we have catalog item ID
+      const catalogItemIdForRetry = (interval === 'annual' && plan.square_catalog_item_id_annual)
+        ? plan.square_catalog_item_id_annual
+        : plan.square_catalog_item_id
+      if (isRelativeError && catalogItemIdForRetry) {
+        console.log('🔄 RELATIVE pricing error; creating order template and retrying with phases...')
+        const orderRes = await fetch(`${SQUARE_API_URL}/v2/orders`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+            'Square-Version': '2024-01-18',
+          },
+          body: JSON.stringify({
+            idempotency_key: crypto.randomUUID(),
+            order: {
+              location_id: SQUARE_LOCATION_ID,
+              state: 'DRAFT',
+              line_items: [{ catalog_object_id: catalogItemIdForRetry, quantity: '1' }],
+            },
+          }),
+        })
+        const orderJson = await orderRes.json()
+        if (!orderRes.ok || !orderJson.order?.id) {
+          console.error('❌ Order template create failed:', orderJson)
+          throw new Error(orderJson.errors?.[0]?.detail || 'Failed to create order template for subscription')
+        }
+        const orderTemplateId = orderJson.order.id
+        const retryRequest = {
+          idempotency_key: crypto.randomUUID(),
+          location_id: SQUARE_LOCATION_ID,
+          customer_id: customerId,
+          plan_variation_id: squarePlanId,
+          phases: [{ ordinal: 0, order_template_id: orderTemplateId }],
+        }
+        console.log('📤 Retrying subscription with phases:', JSON.stringify(retryRequest, null, 2))
+        const retryRes = await fetch(`${SQUARE_API_URL}/v2/subscriptions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+            'Square-Version': '2024-01-18',
+          },
+          body: JSON.stringify(retryRequest),
+        })
+        const retryResult = await retryRes.json()
+        if (!retryRes.ok) {
+          console.error('❌ Square Subscription Error (retry):', retryResult)
+          const retryDetail = retryResult.errors?.[0]?.detail || retryResult.errors?.[0]?.code || 'Subscription creation failed'
+          throw new Error(retryDetail)
+        }
+        // Use retry result as success
+        const subscription = retryResult.subscription
+        console.log('✅ Subscription created (with phases):', subscription?.id)
+        // Fall through to invoice handling; we need to set subscriptionResult so downstream code works
+        Object.assign(subscriptionResult, { subscription: retryResult.subscription })
+      } else {
+        console.error('❌ Square Subscription Error:', subscriptionResult)
+        throw new Error(errorDetail || subscriptionResult.errors?.[0]?.field || subscriptionResult.errors?.[0]?.code || 'Subscription creation failed')
+      }
     }
 
     const subscription = subscriptionResult.subscription
     console.log('✅ Subscription created:', subscription?.id)
 
-    // Get invoice ID — subscription invoices may appear with a delay; retry with backoff so we can redirect to Square pay page
+    // Get invoice ID — subscription invoices may appear with a short delay; check immediately then retry with short backoff
     let invoiceId = subscription?.invoice_ids?.[0]
-    const invoiceIdDelays = [2000, 3500, 5500, 8000]
-    for (let i = 0; i < invoiceIdDelays.length && !invoiceId && subscription?.id; i++) {
-      await new Promise((r) => setTimeout(r, invoiceIdDelays[i]))
+    const invoiceIdDelays = [600, 1200, 2200, 3500] // wait only after a failed check; shorter than before to reduce redirect time
+    for (let i = 0; i < invoiceIdDelays.length && subscription?.id; i++) {
+      if (invoiceId) {
+        console.log('✅ Got invoice ID:', invoiceId)
+        break
+      }
+      if (i > 0) {
+        await new Promise((r) => setTimeout(r, invoiceIdDelays[i - 1]))
+      }
       const subGetRes = await fetch(`${SQUARE_API_URL}/v2/subscriptions/${subscription.id}`, {
         headers: {
           'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
@@ -143,11 +284,9 @@ serve(async (req) => {
       })
       const subGetJson = await subGetRes.json()
       invoiceId = subGetJson.subscription?.invoice_ids?.[0]
-      if (invoiceId) {
-        console.log('✅ Got invoice ID from subscription refetch:', invoiceId)
-        break
+      if (!invoiceId) {
+        console.log('⏳ No invoice_id yet, retry', i + 1, 'of', invoiceIdDelays.length)
       }
-      console.log('⏳ No invoice_id yet, retry', i + 1, 'of', invoiceIdDelays.length)
     }
 
     const siteOrigin = `${Deno.env.get('SITE_URL') || 'http://localhost:3000'}`.replace(/\/$/, '')
@@ -181,8 +320,8 @@ serve(async (req) => {
         } else {
           console.log('✅ Invoice publish requested, polling for public_url')
         }
-        // Poll for public_url — Square adds it after publish (and possibly a short delay)
-        const refetchDelays = [2000, 3500, 5000, 7000]
+        // Poll for public_url — Square adds it after publish (and possibly a short delay); check quickly first
+        const refetchDelays = [500, 1200, 2200, 3500]
         for (const delay of refetchDelays) {
           await new Promise((r) => setTimeout(r, delay))
           invoiceResponse = await fetch(`${SQUARE_API_URL}/v2/invoices/${invoiceId}`, {

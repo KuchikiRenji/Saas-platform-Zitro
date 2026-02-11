@@ -11,6 +11,7 @@ interface SubscriptionPlan {
   id: string;
   name: string;
   price_monthly: number | null;
+  price_annual?: number | null;
   credits_monthly: number;
   features: {
     aiVideos?: number;
@@ -19,6 +20,12 @@ interface SubscriptionPlan {
     aiImages?: number;
   } | null;
 }
+
+const ANNUAL_PRICE_CENTS: Record<'beginner' | 'pro' | 'premium', number> = {
+  beginner: 14988,
+  pro: 29988,
+  premium: 53988,
+};
 
 interface PricingSectionProps {
   onNavigate: (view: ViewType) => void;
@@ -172,6 +179,7 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
           <span className={styles.sectionTitleGradient}>{t('landing.pricing.today')}</span>
         </h2>
         <p className={styles.sectionSubtitle}>{t('landing.pricing.cancelAnytime')}</p>
+        <p className={styles.currencyNote}>{t('pricing.currencyNote')}</p>
         <div className={styles.toggleContainer}>
           <button 
             onClick={() => setIsAnnual(false)} 
@@ -203,11 +211,12 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
               const planId = getPlanId(plan.name);
               const icon = getPlanIcon(plan.name);
               const isPopular = index === popularPlanIndex;
-              // Convert from cents to dollars
+              // Monthly: from DB. Annual: use price_annual (cents) or fixed annual amounts (CA$149.88, CA$299.88, CA$539.88)
               const monthlyPriceInCents = plan.price_monthly ?? 0;
               const monthlyPrice = monthlyPriceInCents / 100;
-              const monthlyEquivalent = monthlyPrice * 0.5;
-              const yearlyTotal = monthlyPrice * 12 * 0.5;
+              const annualCents = plan.price_annual ?? ANNUAL_PRICE_CENTS[planId];
+              const yearlyTotal = annualCents / 100;
+              const monthlyEquivalent = Math.floor((yearlyTotal / 12) * 100) / 100;
               const displayPrice = isAnnual ? monthlyEquivalent : monthlyPrice;
               const features = plan.features || {};
 
@@ -239,7 +248,7 @@ export const PricingSection = ({ onNavigate }: PricingSectionProps) => {
                         /{t('landing.pricing.period.month')}
                       </span>
                     </div>
-                    {isAnnual && plan.price_monthly !== 0 && (
+                    {isAnnual && yearlyTotal > 0 && (
                       <div className={styles.billedAnnually}>
                         {t('pricing.billedAnnually', { amount: `CA$${yearlyTotal.toFixed(2)}` })}
                       </div>

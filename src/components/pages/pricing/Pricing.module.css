@@ -147,6 +147,18 @@
   }
 }
 
+.currencyNote {
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.7rem;
+  margin: 0;
+}
+
+@media (min-width: 640px) {
+  .currencyNote {
+    font-size: 0.75rem;
+  }
+}
+
 .toggleWrapper {
   display: flex;
   justify-content: center;

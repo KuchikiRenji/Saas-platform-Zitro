@@ -12,6 +12,7 @@ interface SubscriptionPlan {
   id: string;
   name: string;
   price_monthly: number | null;
+  price_annual?: number | null;
   credits_monthly: number;
   features: {
     aiVideos?: number;
@@ -20,6 +21,12 @@ interface SubscriptionPlan {
     aiImages?: number;
   } | null;
 }
+
+const ANNUAL_PRICE_CENTS: Record<'beginner' | 'pro' | 'premium', number> = {
+  beginner: 14988,
+  pro: 29988,
+  premium: 53988,
+};
 
 interface PricingProps {
   onBack?: () => void;
@@ -275,12 +282,15 @@ export const Pricing = ({ onBack }: PricingProps) => {
     console.log('🛒 Subscribing to plan:', {
       planId,
       planName: selectedPlan?.name,
-      priceMonthly: selectedPlan?.price_monthly ? `$${(selectedPlan.price_monthly / 100).toFixed(2)}` : 'N/A',
+      priceMonthly: selectedPlan?.price_monthly ? `CA$${(selectedPlan.price_monthly / 100).toFixed(2)}` : 'N/A',
       priceInCents: selectedPlan?.price_monthly
     });
     
     setProcessingPlanId(planId);
     setErrorMessage(null);
+
+    const interval = isAnnual ? 'annual' : 'monthly';
+    console.log('📤 Sending checkout request:', { plan_id: planId, interval, isAnnual });
     
     try {
       // Get Started → edge function creates subscription + invoice → returns url → redirect to Square pay page when url is available.
@@ -289,7 +299,7 @@ export const Pricing = ({ onBack }: PricingProps) => {
         'square-create-subscription-checkout',
         {
           plan_id: planId,
-          interval: isAnnual ? 'annual' : 'monthly',
+          interval,
         }
       );
 
@@ -442,6 +452,7 @@ export const Pricing = ({ onBack }: PricingProps) => {
       <div className={styles.header}>
         <h1 className={styles.title}>{t('pricing.title')}</h1>
         <p className={styles.subtitle}>{t('pricing.subtitle')}</p>
+        <p className={styles.currencyNote}>{t('pricing.currencyNote')}</p>
       </div>
 
       {/* Show annual toggle if annual plans are configured */}
@@ -480,11 +491,12 @@ export const Pricing = ({ onBack }: PricingProps) => {
             const icon = getPlanIcon(plan.name);
             const isPopular = index === popularPlanIndex;
             const isCurrent = plan.id === currentPlanId;
-            // Convert from cents to dollars
+            // Monthly: from DB. Annual: use price_annual (cents) or fixed annual amounts (CA$149.88, CA$299.88, CA$539.88)
             const monthlyPriceInCents = plan.price_monthly ?? 0;
             const monthlyPrice = monthlyPriceInCents / 100;
-            const monthlyEquivalent = monthlyPrice * 0.5;
-            const yearlyTotal = monthlyPrice * 12 * 0.5;
+            const annualCents = plan.price_annual ?? ANNUAL_PRICE_CENTS[planId];
+            const yearlyTotal = annualCents / 100;
+            const monthlyEquivalent = Math.floor((yearlyTotal / 12) * 100) / 100;
             const displayPrice = isAnnual ? monthlyEquivalent : monthlyPrice;
             const features = plan.features || {};
             const isProcessing = processingPlanId === plan.id;
@@ -521,7 +533,7 @@ export const Pricing = ({ onBack }: PricingProps) => {
                       <span className={styles.priceAmount}>CA${displayPrice.toFixed(2)}</span>
                       <span className={styles.pricePeriod}>/{t('landing.pricing.period.month')}</span>
                     </div>
-                    {isAnnual && monthlyPrice !== 0 && (
+                    {isAnnual && yearlyTotal > 0 && (
                       <div className={styles.billedAnnually}>
                         {t('pricing.billedAnnually', { amount: `CA$${yearlyTotal.toFixed(2)}` })}
                       </div>

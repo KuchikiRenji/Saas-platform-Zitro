@@ -88,6 +88,41 @@ serve(async (req) => {
       }
     }
 
+    // Test 2b: List subscription plan VARIATIONS (use these IDs in subscription_plans table)
+    try {
+      const varResponse = await fetch(`${SQUARE_API_URL}/v2/catalog/list?types=SUBSCRIPTION_PLAN_VARIATION`, {
+        headers: {
+          'Authorization': `Bearer ${SQUARE_ACCESS_TOKEN}`,
+          'Square-Version': '2024-01-18',
+        },
+      })
+      const varResult = await varResponse.json()
+      const variations = varResult.objects || []
+      const planIdToName: Record<string, string> = {}
+      if (diagnostics.tests.list_subscription_plans?.data?.objects) {
+        for (const o of diagnostics.tests.list_subscription_plans.data.objects) {
+          if (o.type === 'SUBSCRIPTION_PLAN' && o.subscription_plan_data?.name)
+            planIdToName[o.id] = o.subscription_plan_data.name
+        }
+      }
+      const variationList = variations
+        .filter((o: any) => o.type === 'SUBSCRIPTION_PLAN_VARIATION')
+        .map((o: any) => ({
+          variation_id: o.id,
+          name: o.subscription_plan_variation_data?.name,
+          parent_plan_id: o.subscription_plan_variation_data?.subscription_plan_id,
+          plan_name: planIdToName[o.subscription_plan_variation_data?.subscription_plan_id] || '?',
+        }))
+      diagnostics.tests.list_plan_variations = {
+        status: varResponse.status,
+        success: varResponse.ok,
+        variation_ids_for_db: variationList,
+        note: 'Use variation_id (not parent_plan_id) for square_plan_id_monthly / square_plan_id_annual',
+      }
+    } catch (error) {
+      diagnostics.tests.list_plan_variations = { success: false, error: (error as Error).message }
+    }
+
     // Test 3: Get subscription plans from database
     try {
       const { data: dbPlans, error: dbError } = await supabase
