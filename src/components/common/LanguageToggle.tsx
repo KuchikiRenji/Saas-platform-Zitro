@@ -1,12 +1,13 @@
 import { Globe } from 'lucide-react';
-import i18n from '../../i18n';
+import i18n, { loadLocale } from '../../i18n';
 import { useTranslation } from '../../hooks/useTranslation';
 
 export const LanguageToggle = () => {
   const { t } = useTranslation();
 
-  const toggleLanguage = () => {
+  const toggleLanguage = async () => {
     const nextLanguage = i18n.language === 'en' ? 'fr' : 'en';
+    await loadLocale(nextLanguage);
     const nextTranslator = i18n.getFixedT(nextLanguage);
     i18n.changeLanguage(nextLanguage);
     document.documentElement.lang = nextLanguage;

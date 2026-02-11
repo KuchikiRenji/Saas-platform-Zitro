@@ -1,6 +1,5 @@
 import { useState, useCallback, Suspense, lazy, useEffect } from 'react';
 import { AnalyticsListener } from './lib/analytics';
-import './i18n';
 import { useTranslation } from './hooks/useTranslation';
 import { useAuth } from './contexts/AuthContext';
 import { PaywallProvider, usePaywallContext } from './contexts/PaywallContext';
@@ -169,27 +168,27 @@ const ProtectedViewWrapper: React.FC<{ children: React.ReactNode; currentView: V
   // All other views are accessible (auth checked at feature level)
   return <>{children}</>;
 };
-const EditVideo = lazy(() => import('./components').then(module => ({ default: module.EditVideo })));
-const CreateStory = lazy(() => import('./components').then(module => ({ default: module.CreateStory })));
-const CreateImage = lazy(() => import('./components').then(module => ({ default: module.CreateImage })));
-const VideoRanking = lazy(() => import('./components').then(module => ({ default: module.VideoRanking })));
-const TextStory = lazy(() => import('./components').then(module => ({ default: module.TextStory })));
-const StoryVideo = lazy(() => import('./components').then(module => ({ default: module.StoryVideo })));
-const SplitScreen = lazy(() => import('./components').then(module => ({ default: module.SplitScreen })));
-const AutoClipping = lazy(() => import('./components').then(module => ({ default: module.AutoClipping })));
-const VoiceClone = lazy(() => import('./components').then(module => ({ default: module.VoiceClone })));
-const VideoTranscriber = lazy(() => import('./components').then(module => ({ default: module.VideoTranscriber })));
-const VideoDownloader = lazy(() => import('./components').then(module => ({ default: module.VideoDownloader })));
-const QuickSubtitles = lazy(() => import('./components').then(module => ({ default: module.QuickSubtitles })));
-const RedditVideo = lazy(() => import('./components').then(module => ({ default: module.RedditVideo })));
-const BackgroundRemover = lazy(() => import('./components').then(module => ({ default: module.BackgroundRemover })));
-const VocalRemover = lazy(() => import('./components').then(module => ({ default: module.VocalRemover })));
-const Mp3Converter = lazy(() => import('./components').then(module => ({ default: module.Mp3Converter })));
-const VideoCompressor = lazy(() => import('./components').then(module => ({ default: module.VideoCompressor })));
-const AudioBalancer = lazy(() => import('./components').then(module => ({ default: module.AudioBalancer })));
-const SpeechEnhancer = lazy(() => import('./components').then(module => ({ default: module.SpeechEnhancer })));
-const Veo3StyleVideo = lazy(() => import('./components').then(module => ({ default: module.Veo3StyleVideo })));
-const AdminDashboard = lazy(() => import('./components/pages/admin/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
+const EditVideo = lazy(() => import('./components/features/editor/EditVideo').then(m => ({ default: m.EditVideo })));
+const CreateStory = lazy(() => import('./components/features/story').then(m => ({ default: m.CreateStory })));
+const CreateImage = lazy(() => import('./components/features/image').then(m => ({ default: m.CreateImage })));
+const VideoRanking = lazy(() => import('./components/features/ranking').then(m => ({ default: m.VideoRanking })));
+const TextStory = lazy(() => import('./components/features/story').then(m => ({ default: m.TextStory })));
+const StoryVideo = lazy(() => import('./components/features/story').then(m => ({ default: m.StoryVideo })));
+const SplitScreen = lazy(() => import('./components/features/splitscreen').then(m => ({ default: m.SplitScreen })));
+const AutoClipping = lazy(() => import('./components/features/autoclipping').then(m => ({ default: m.AutoClipping })));
+const VoiceClone = lazy(() => import('./components/features/voiceclone').then(m => ({ default: m.VoiceClone })));
+const VideoTranscriber = lazy(() => import('./components/features/transcriber').then(m => ({ default: m.VideoTranscriber })));
+const VideoDownloader = lazy(() => import('./components/features/downloader').then(m => ({ default: m.VideoDownloader })));
+const QuickSubtitles = lazy(() => import('./components/features/quicksubtitles').then(m => ({ default: m.QuickSubtitles })));
+const RedditVideo = lazy(() => import('./components/features/redditvideo').then(m => ({ default: m.RedditVideo })));
+const BackgroundRemover = lazy(() => import('./components/features/backgroundremover').then(m => ({ default: m.BackgroundRemover })));
+const VocalRemover = lazy(() => import('./components/features/vocalremover').then(m => ({ default: m.VocalRemover })));
+const Mp3Converter = lazy(() => import('./components/features/mp3converter').then(m => ({ default: m.Mp3Converter })));
+const VideoCompressor = lazy(() => import('./components/features/videocompressor').then(m => ({ default: m.VideoCompressor })));
+const AudioBalancer = lazy(() => import('./components/features/audiobalancer').then(m => ({ default: m.AudioBalancer })));
+const SpeechEnhancer = lazy(() => import('./components/features/speechenhancer').then(m => ({ default: m.SpeechEnhancer })));
+const Veo3StyleVideo = lazy(() => import('./components/features/veo3').then(m => ({ default: m.Veo3StyleVideo })));
+const AdminDashboard = lazy(() => import('./components/pages/admin/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
 
 type SimpleViewComponent = React.LazyExoticComponent<React.ComponentType<{ onBack: () => void }>>;
 

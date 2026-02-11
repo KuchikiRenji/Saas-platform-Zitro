@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, cpSync } from 'fs';
+import { existsSync, mkdirSync, cpSync, statSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -12,20 +12,33 @@ try {
   const publicFFmpegDir = join(projectRoot, 'public', 'ffmpeg');
   const ffmpegCoreSource = join(projectRoot, 'node_modules', '@ffmpeg', 'core', 'dist');
 
-  // Check if source exists
   if (!existsSync(ffmpegCoreSource)) {
     console.warn('⚠️  FFmpeg core not found at:', ffmpegCoreSource);
     console.warn('⚠️  Skipping FFmpeg setup. You may need to run npm install again.');
     process.exit(0);
   }
 
-  // Create public/ffmpeg directory if it doesn't exist
   if (!existsSync(publicFFmpegDir)) {
     console.log('📁 Creating directory:', publicFFmpegDir);
     mkdirSync(publicFFmpegDir, { recursive: true });
   }
 
-  // Copy FFmpeg core files (works on Windows, macOS, Linux)
+  // Skip copy when destination is already up to date (faster installs).
+  const esmSource = join(ffmpegCoreSource, 'esm', 'ffmpeg-core.js');
+  const esmDest = join(publicFFmpegDir, 'esm', 'ffmpeg-core.js');
+  let skipCopy = false;
+  if (existsSync(esmSource) && existsSync(esmDest)) {
+    try {
+      const srcMtime = statSync(esmSource).mtimeMs;
+      const destMtime = statSync(esmDest).mtimeMs;
+      if (destMtime >= srcMtime) skipCopy = true;
+    } catch (_) {}
+  }
+  if (skipCopy) {
+    console.log('✅ FFmpeg core already up to date, skipping copy.');
+    process.exit(0);
+  }
+
   console.log('📋 Copying FFmpeg core files...');
   cpSync(ffmpegCoreSource, publicFFmpegDir, { recursive: true });
 

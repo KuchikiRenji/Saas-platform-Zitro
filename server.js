@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { existsSync, mkdirSync, readdirSync, writeFileSync, unlinkSync, createWriteStream } from 'node:fs';
@@ -7,12 +8,6 @@ import { platform } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import multer from 'multer';
-import { processRankingVideo } from './server/ffmpeg/rankingProcessor.js';
-import { processSplitScreenVideo } from './server/ffmpeg/splitScreenProcessor.js';
-import { downloadYouTubeViaEpctex, downloadYouTubeViaApifyOnly, downloadViaApifyVideoActor } from './server/apifyVideoDownload.js';
-import { downloadViaApifyInstagram } from './server/apifyInstagramDownload.js';
-import { downloadTikTokViaEpctex } from './server/apifyTikTokDownload.js';
-import { ApifyClient } from 'apify-client';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -28,6 +23,9 @@ function resolveYtDlpPath(projectRoot) {
   }
   return 'yt-dlp';
 }
+
+// Resolve yt-dlp path once at startup to avoid repeated sync FS checks on each request.
+const cachedYtDlpPath = resolveYtDlpPath(__dirname);
 
 async function downloadTikTokViaYtDlpOnly(urlStr, safeId, downloadsDir, projectRoot) {
   const ytDlpPath = resolveYtDlpPath(projectRoot || __dirname);
@@ -350,6 +348,7 @@ app.use((_req, res, next) => {
   res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   next();
 });
+app.use(compression());
 // Allow larger payloads for ranking/split-screen export (multipart handled by multer; JSON/urlencoded for other routes).
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));

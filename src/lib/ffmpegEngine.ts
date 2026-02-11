@@ -1,7 +1,7 @@
-// Import FFmpeg directly from installed packages (no CDN, no CORS issues!)
-import { FFmpeg } from '@ffmpeg/ffmpeg';
-import { fetchFile } from '@ffmpeg/util';
+// Lazy-load FFmpeg and fetchFile so the editor/export chunk doesn't pull them until first use.
+import type { FFmpeg } from '@ffmpeg/ffmpeg';
 
+type FFmpegApi = InstanceType<typeof FFmpeg>;
 type FFmpegProgressCallback = (progress: number) => void;
 type FFmpegLogCallback = (message: string) => void;
 
@@ -65,8 +65,17 @@ const GIF_MAX_FPS = 15;
 const THUMBNAIL_WIDTH = 320;
 const PROGRESS_POLL_INTERVAL_MS = 100;
 
+async function getFFmpegModules(): Promise<{ FFmpeg: typeof import('@ffmpeg/ffmpeg').FFmpeg; fetchFile: typeof import('@ffmpeg/util').fetchFile }> {
+  const [ffmpegMod, utilMod] = await Promise.all([
+    import('@ffmpeg/ffmpeg'),
+    import('@ffmpeg/util'),
+  ]);
+  return { FFmpeg: ffmpegMod.FFmpeg, fetchFile: utilMod.fetchFile };
+}
+
 class FFmpegEngine {
   private ffmpeg: FFmpegApi | null = null;
+  private _fetchFile: ((blob: Blob) => Promise<Uint8Array>) | null = null;
   private state: FFmpegEngineState = {
     isLoaded: false,
     isLoading: false,
@@ -110,8 +119,10 @@ class FFmpegEngine {
 
       console.log('✅ SharedArrayBuffer is available!');
 
+      const { FFmpeg: FFmpegClass, fetchFile } = await getFFmpegModules();
+      this._fetchFile = fetchFile;
       // Create FFmpeg instance directly
-      this.ffmpeg = new FFmpeg();
+      this.ffmpeg = new FFmpegClass();
 
       // Add ALL event listeners to see what's happening
       this.ffmpeg.on('progress', ({ progress }) => {
@@ -176,7 +187,7 @@ class FFmpegEngine {
       const inputFileName = inputBlob.type.includes('webm') ? 'input.webm' : 'input.mp4';
       const outputFileName = `output.${FORMAT_SETTINGS[options.format].extension}`;
 
-      const inputData = await fetchFile(inputBlob);
+      const inputData = await this._fetchFile!(inputBlob);
       await instance.writeFile(inputFileName, inputData);
 
       const qualitySettings = QUALITY_SETTINGS[options.quality];
@@ -277,7 +288,7 @@ class FFmpegEngine {
       const inputFileName = 'input.mp4';
       const outputFileName = 'output.mp3';
 
-      const inputData = await fetchFile(inputBlob);
+      const inputData = await this._fetchFile!(inputBlob);
       await instance.writeFile(inputFileName, inputData);
 
       await instance.exec([
@@ -314,7 +325,7 @@ class FFmpegEngine {
       const inputFileName = `input.${normalizedExtension}`;
       const outputFileName = 'output.mp3';
 
-      const inputData = await fetchFile(inputBlob);
+      const inputData = await this._fetchFile!(inputBlob);
       await instance.writeFile(inputFileName, inputData);
 
       await instance.exec([
@@ -359,7 +370,7 @@ class FFmpegEngine {
       const inputFileName = `input.${normalizedExtension}`;
       const outputFileName = 'output.mp3';
 
-      const inputData = await fetchFile(inputBlob);
+      const inputData = await this._fetchFile!(inputBlob);
       await instance.writeFile(inputFileName, inputData);
 
       const i = Math.max(-30, Math.min(-8, Math.round(targetIntegratedLufs)));
@@ -409,7 +420,7 @@ class FFmpegEngine {
       const inputFileName = `input.${normalizedExtension}`;
       const outputFileName = 'output.mp3';
 
-      const inputData = await fetchFile(inputBlob);
+      const inputData = await this._fetchFile!(inputBlob);
       await instance.writeFile(inputFileName, inputData);
 
       const clamped = Math.max(0, Math.min(100, Math.round(strength)));
@@ -453,7 +464,7 @@ class FFmpegEngine {
       const inputFileName = 'input.mp4';
       const outputFileName = 'thumbnail.jpg';
 
-      const inputData = await fetchFile(inputBlob);
+      const inputData = await this._fetchFile!(inputBlob);
       await instance.writeFile(inputFileName, inputData);
 
       await instance.exec([
@@ -498,7 +509,7 @@ class FFmpegEngine {
       const inputFileName = 'input.mp4';
       const outputFileName = 'output.mp4';
 
-      const inputData = await fetchFile(inputBlob);
+      const inputData = await this._fetchFile!(inputBlob);
       await instance.writeFile(inputFileName, inputData);
 
       const videoFilter = `setpts=${1 / speed}*PTS`;
@@ -850,7 +861,7 @@ class FFmpegEngine {
 
       for (let i = 0; i < videoBlobs.length; i++) {
         console.log(`📁 Writing input video ${i}...`);
-        const videoData = await fetchFile(videoBlobs[i]);
+        const videoData = await this._fetchFile!(videoBlobs[i]);
         await instance.writeFile(`input${i}.mp4`, videoData);
       }
 
